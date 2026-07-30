@@ -345,7 +345,7 @@ describe('gameReducer', () => {
     expect(next.discard).toHaveLength(0);
   });
 
-  it('三相坍縮依元素印記追加傷害並在共鳴時返還法力', () => {
+  it('三相坍縮依元素印記與三相共鳴追加傷害並返還法力', () => {
     let next = playingState({
       player: {
         hp: 64,
@@ -369,7 +369,7 @@ describe('gameReducer', () => {
     next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: 'C_013', enemyUid: 'enemy-1' });
     next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: 'C_018', enemyUid: 'enemy-1' });
 
-    expect(next.enemies[0].hp).toBe(50);
+    expect(next.enemies[0].hp).toBe(40);
     expect(next.player.mana).toBe(1);
     expect(next.player.elementMarks).toEqual([]);
   });
