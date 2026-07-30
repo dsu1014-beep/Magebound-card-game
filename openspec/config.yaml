@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  專案：魔法牌戰，單機瀏覽器回合制卡牌遊戲。
+  技術：React 19、TypeScript、Vite、Vitest、SQLite。
+  資料：卡牌、怪物與關卡保存在 data/cardgame.sqlite，建置前同步為 src/generated/game-data.ts。
+  進度：一般模式使用 localStorage 保存本次五關戰線，不包含帳號或雲端存檔。
+  美術：舒服的低細節日系幻想；清楚輪廓、大型色塊、少量明暗，戰場中央保持安靜。
+  驗證：至少執行 TypeScript strict、Vitest、SQLite integrity/foreign keys、正式建置與 OpenSpec strict validate。
+
+rules:
+  proposal:
+    - 使用簡短、容易理解的中文
+    - 清楚列出本次範圍與不處理的項目
+  design:
+    - 記錄遊戲規則、資料流、音訊生命週期與瀏覽器限制
+    - 規格必須與目前程式行為一致
+  specs:
+    - 每個 Requirement 至少包含一個 WHEN/THEN Scenario
+    - 明確寫出回合、跨關與失敗邊界
+  tasks:
+    - 任務完成後才勾選
+    - 最後保留測試、建置、資料庫與 OpenSpec 嚴格驗證
