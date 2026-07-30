@@ -31,7 +31,7 @@ npm run build
 
 - `src/game/`：戰鬥規則、五關流程與測試。
 - `database/`：SQLite schema、seed 與 SQL 變更。
-- `data/cardgame.sqlite`：目前遊戲內容資料庫。
+- `data/cardgame.sqlite`：本機建置時由 schema 與 seed 自動產生，不納入版本控制。
 - `public/`：背景、角色、敵人、卡牌、音樂與法術素材。
 - `openspec/changes/`：OPSX／OpenSpec 規格與驗收任務。
 
