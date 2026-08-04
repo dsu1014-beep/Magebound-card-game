@@ -4,6 +4,8 @@ build/
 dist/
 coverage/
 .vite/
+test-results/
+playwright-report/
 
 # Logs
 *.log
@@ -14,7 +16,6 @@ pnpm-debug.log*
 
 # Local environment variables and secrets
 .env*
-!.env.example
 
 # Local databases generated from database/schema.sql and database/seed.sql
 data/*.sqlite
@@ -27,9 +28,8 @@ tmp/
 output/
 openspec/
 
-# Local AI, editor, and deployment settings
+# Local editor and deployment settings
 .codex/
-.aistudio/
 .vercel/
 .vscode/
 .idea/

@@ -58,7 +58,24 @@ describe('一般模式進度', () => {
 
   it('十二張選卡獎勵的有效出現機率相同', () => {
     expect(REWARD_POOL).toHaveLength(12);
-    expect(new Set(REWARD_POOL).size).toBe(REWARD_POOL.length);
+    expect(new Set(REWARD_POOL.map(({ cardId }) => cardId)).size).toBe(REWARD_POOL.length);
+    expect(REWARD_POOL.every(({ weight }) => weight === 1)).toBe(true);
+  });
+
+  it('選卡獎勵會依權重抽取，並且同一輪不會重複', () => {
+    const weightedPool = [
+      { cardId: 'C_004', weight: 3 },
+      { cardId: 'C_005', weight: 1 },
+      { cardId: 'C_006', weight: 1 },
+      { cardId: 'C_007', weight: 1 },
+    ];
+
+    const heavierChoice = createRewardChoices(() => 0.49, weightedPool);
+    const lighterChoice = createRewardChoices(() => 0.51, weightedPool);
+
+    expect(heavierChoice[0]).toBe('C_004');
+    expect(lighterChoice[0]).toBe('C_005');
+    expect(new Set(heavierChoice).size).toBe(heavierChoice.length);
   });
 
   it('只接受有效的本機存檔', () => {

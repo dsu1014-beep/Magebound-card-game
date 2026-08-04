@@ -1,7 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateGameContent } from './validate-game-content.mjs';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const databaseDir = resolve(projectRoot, 'data');
@@ -12,13 +13,18 @@ const generatedPath = resolve(generatedDir, 'game-data.ts');
 await mkdir(databaseDir, { recursive: true });
 await mkdir(generatedDir, { recursive: true });
 
+// database/schema.sql + database/seed.sql are the only content source of truth.
+// SQLite is a disposable local cache, rebuilt every time to prevent stale rows
+// from silently overriding the checked-in SQL data.
+await rm(databasePath, { force: true });
+
 const database = new DatabaseSync(databasePath);
 database.exec('PRAGMA foreign_keys = ON');
 database.exec(await readFile(resolve(projectRoot, 'database', 'schema.sql'), 'utf8'));
 database.exec(await readFile(resolve(projectRoot, 'database', 'seed.sql'), 'utf8'));
 
 const cardRows = database.prepare(`
-  SELECT id, name, cost, kind, target, element, description, image
+  SELECT id, name, cost, kind, target, element, sound_slot, description, image
   FROM cards
   WHERE is_enabled = 1
   ORDER BY id
@@ -81,6 +87,7 @@ const cards = Object.fromEntries(
       kind: row.kind,
       target: row.target,
       element: row.element,
+      soundSlot: row.sound_slot,
       text: row.description,
       effects: (cardEffects.get(row.id) ?? []).map((effect) => ({
         type: effect.effect_type,
@@ -113,9 +120,10 @@ const monsters = Object.fromEntries(
 );
 
 const starterDeck = starterDeckRows.map((row) => row.card_id);
-const rewardPool = rewardPoolRows.flatMap((row) =>
-  Array.from({ length: row.weight }, () => row.card_id)
-);
+const rewardPool = rewardPoolRows.map((row) => ({
+  cardId: row.card_id,
+  weight: row.weight,
+}));
 const encounters = encounterRows.map((row) => ({
   id: row.id,
   name: row.name,
@@ -123,17 +131,28 @@ const encounters = encounterRows.map((row) => ({
   enemyIds: (encounterEnemies.get(row.id) ?? []).map((item) => item.monster_id),
 }));
 
-const generatedSource = `/* 此檔案由 scripts/sync-game-data.mjs 從 data/cardgame.sqlite 產生，請勿手動編輯。 */
+await validateGameContent({
+  cards,
+  monsters,
+  starterDeck,
+  rewardPool,
+  encounters,
+  projectRoot,
+});
 
-export const GENERATED_CARDS = ${JSON.stringify(cards, null, 2)} as const;
+const generatedSource = `/* 此檔案由 scripts/sync-game-data.mjs 從 database/schema.sql 與 database/seed.sql 產生，請勿手動編輯。 */
 
-export const GENERATED_STARTER_DECK = ${JSON.stringify(starterDeck, null, 2)} as const;
+import type { CardDef, EncounterDef, EnemyDef, RewardPoolEntry } from '../types';
 
-export const GENERATED_REWARD_POOL = ${JSON.stringify(rewardPool, null, 2)} as const;
+export const GENERATED_CARDS = ${JSON.stringify(cards, null, 2)} as const satisfies Readonly<Record<string, CardDef>>;
 
-export const GENERATED_ENEMIES = ${JSON.stringify(monsters, null, 2)} as const;
+export const GENERATED_STARTER_DECK = ${JSON.stringify(starterDeck, null, 2)} as const satisfies readonly string[];
 
-export const GENERATED_ENCOUNTERS = ${JSON.stringify(encounters, null, 2)} as const;
+export const GENERATED_REWARD_POOL = ${JSON.stringify(rewardPool, null, 2)} as const satisfies readonly RewardPoolEntry[];
+
+export const GENERATED_ENEMIES = ${JSON.stringify(monsters, null, 2)} as const satisfies Readonly<Record<string, EnemyDef>>;
+
+export const GENERATED_ENCOUNTERS = ${JSON.stringify(encounters, null, 2)} as const satisfies readonly EncounterDef[];
 `;
 
 await writeFile(generatedPath, generatedSource, 'utf8');

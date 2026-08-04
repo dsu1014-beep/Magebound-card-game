@@ -20,6 +20,7 @@ export type CardEffect =
   | { type: 'spendManaBlock'; amount: number }
   | { type: 'damagePerElement'; amount: number }
   | { type: 'resonanceRefund'; amount: number }
+  | { type: 'clearElementMarks'; amount: number }
   | { type: 'polymorph'; amount: number }
   | { type: 'exhaustSelf'; amount: number };
 
@@ -30,8 +31,9 @@ export interface CardDef {
   kind: CardKind;
   target: CardTarget;
   element: CardElement;
+  soundSlot: string | null;
   text: string;
-  effects: CardEffect[];
+  effects: readonly CardEffect[];
   image: string;
 }
 
@@ -51,9 +53,21 @@ export interface EnemyDef {
   name: string;
   maxHp: number;
   image: string;
-  images: string[];
+  images: readonly string[];
   deathImage: string | null;
-  pattern: Intent[];
+  pattern: readonly Intent[];
+}
+
+export interface RewardPoolEntry {
+  cardId: string;
+  weight: number;
+}
+
+export interface EncounterDef {
+  id: string;
+  name: string;
+  subtitle: string;
+  enemyIds: readonly string[];
 }
 
 export interface EnemyState {

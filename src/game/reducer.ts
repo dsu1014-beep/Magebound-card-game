@@ -3,6 +3,7 @@ import { CARDS, ENCOUNTERS, ENEMIES, STARTER_DECK } from '../data';
 import type {
   CardDef,
   CardElement,
+  CardEffect,
   CardInstance,
   EnemyState,
   GameState,
@@ -12,6 +13,7 @@ import type {
 type GameAction =
   | { type: 'start'; encounterId: string; playerHp?: number; deckCardIds?: string[] }
   | { type: 'selectCard'; cardUid: string }
+  | { type: 'playCard'; cardUid: string }
   | { type: 'cancelSelection' }
   | { type: 'playSelectedOnEnemy'; enemyUid: string }
   | { type: 'playSelectedOnCard'; targetCardUid: string }
@@ -23,8 +25,23 @@ const HAND_LIMIT = 8;
 const STARTING_HAND = 5;
 const RESONANCE_ELEMENTS: CardElement[] = ['fire', 'frost', 'lightning'];
 const RESONANCE_ATTACK_BONUS = 10;
+const SCALABLE_EFFECT_TYPES: ReadonlySet<CardEffect['type']> = new Set([
+  'damage',
+  'block',
+  'damageIfPreviousFrost',
+  'damagePerElement',
+]);
 
-const makeUid = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+const assertNever = (value: never): never => {
+  throw new Error(`未處理的卡牌效果：${JSON.stringify(value)}`);
+};
+
+let uidSequence = 0;
+
+const makeUid = (prefix: string) => {
+  uidSequence += 1;
+  return `${prefix}_${Date.now().toString(36)}_${uidSequence.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+};
 
 const shuffle = <T,>(items: T[]) => {
   const next = [...items];
@@ -63,14 +80,31 @@ export const initialGameState: GameState = {
   selectedCardUid: null,
 };
 
-const buildDeck = (cardIds: readonly string[] = STARTER_DECK): CardInstance[] => {
-  const availableCards = cardIds.filter((cardId) => cardId in CARDS);
-  const source = availableCards.length > 0 ? availableCards : STARTER_DECK;
+const buildDeck = (cardIds?: readonly string[]): CardInstance[] => {
+  const source = cardIds ?? STARTER_DECK;
+  const invalidCardIds = [...new Set(source.filter((cardId) => !(cardId in CARDS)))];
+
+  if (source.length === 0) {
+    throw new Error('牌組不能是空的。');
+  }
+
+  if (invalidCardIds.length > 0) {
+    throw new Error(`牌組包含不存在的卡牌：${invalidCardIds.join(', ')}`);
+  }
+
   return shuffle(source.map((cardId) => ({ uid: makeUid('card'), cardId })));
 };
 
 const buildEnemy = (defId: string): EnemyState => {
   const def = ENEMIES[defId];
+  if (!def) {
+    throw new Error(`找不到敵人資料：${defId}`);
+  }
+
+  if (def.pattern.length === 0) {
+    throw new Error(`敵人 ${defId} 沒有任何行動模式。`);
+  }
+
   const intent = def.pattern[0];
   const images = def.images.length > 0 ? def.images : [def.image];
   const image = images[Math.floor(Math.random() * images.length)];
@@ -250,12 +284,6 @@ const playCard = (
   }
   draft.selectedCardUid = null;
   const exhaustSelf = def.effects.some((effect) => effect.type === 'exhaustSelf');
-  if (def.kind !== 'power' && !exhaustSelf) {
-    const discardedCard = { ...card };
-    delete discardedCard.temporaryCost;
-    delete discardedCard.effectMultiplier;
-    draft.discard.push(discardedCard);
-  }
 
   const useResonanceAttackBonus =
     def.kind === 'attack' && draft.player.resonanceAttackBonusReady;
@@ -269,9 +297,14 @@ const playCard = (
     targetCardUid,
     useResonanceAttackBonus,
   );
-  if (card.cardId === 'C_018') {
-    draft.player.elementMarks = [];
-    draft.player.resonanceAttackBonusReady = false;
+
+  // The played card cannot be drawn by its own effects. It only enters the
+  // discard pile after all effects have finished resolving.
+  if (def.kind !== 'power' && !exhaustSelf) {
+    const discardedCard = { ...card };
+    delete discardedCard.temporaryCost;
+    delete discardedCard.effectMultiplier;
+    draft.discard.push(discardedCard);
   }
   checkBattleEnd(draft);
 };
@@ -281,12 +314,9 @@ const getEnhancedEffectAmount = (
   effect: CardDef['effects'][number],
 ) => {
   const multiplier = card.effectMultiplier ?? 1;
-  const isScalable = effect.type !== 'selfDamage'
-    && effect.type !== 'delay'
-    && effect.type !== 'polymorph'
-    && effect.type !== 'exhaustSelf';
-
-  return isScalable ? Math.ceil(effect.amount * multiplier) : effect.amount;
+  return SCALABLE_EFFECT_TYPES.has(effect.type)
+    ? Math.ceil(effect.amount * multiplier)
+    : effect.amount;
 };
 
 const applyCardEffects = (
@@ -310,105 +340,108 @@ const applyCardEffects = (
   for (const effect of def.effects) {
     const amount = getEnhancedEffectAmount(card, effect);
 
-    if (effect.type === 'damage') {
-      const damage = addResonanceAttackBonus(amount);
-      if (def.target === 'allEnemies') {
-        draft.enemies.filter((enemy) => enemy.hp > 0).forEach((enemy) => damageEnemy(draft, enemy, damage));
-      } else if (targetEnemy) {
-        damageEnemy(draft, targetEnemy, damage);
+    switch (effect.type) {
+      case 'damage': {
+        const damage = addResonanceAttackBonus(amount);
+        if (def.target === 'allEnemies') {
+          draft.enemies.filter((enemy) => enemy.hp > 0).forEach((enemy) => damageEnemy(draft, enemy, damage));
+        } else if (targetEnemy) {
+          damageEnemy(draft, targetEnemy, damage);
+        }
+        break;
       }
-    }
-
-    if (effect.type === 'block') {
-      draft.player.block += amount;
-    }
-
-    if (effect.type === 'draw') {
-      drawCards(draft, amount);
-    }
-
-    if (effect.type === 'mana') {
-      draft.player.mana += amount;
-    }
-
-    if (effect.type === 'selfDamage') {
-      damagePlayer(draft, amount);
-    }
-
-    if (effect.type === 'focus') {
-      draft.player.focus += amount;
-    }
-
-    if (effect.type === 'drawIfFirstElement' && context.isFirstElement) {
-      drawCards(draft, amount);
-    }
-
-    if (
-      effect.type === 'discountLightningIfPreviousFire'
-      && context.previousElement === 'fire'
-    ) {
-      draft.player.nextLightningDiscount = Math.max(
-        draft.player.nextLightningDiscount,
-        amount,
-      );
-    }
-
-    if (
-      effect.type === 'damageIfPreviousFrost'
-      && context.previousElement === 'frost'
-      && targetEnemy
-    ) {
-      damageEnemy(draft, targetEnemy, addResonanceAttackBonus(amount));
-    }
-
-    if (effect.type === 'prismaticEcho') {
-      draft.player.prismaticEcho += amount;
-    }
-
-    if (effect.type === 'dismantle' && targetCardUid) {
-      const targetIndex = draft.hand.findIndex((item) => item.uid === targetCardUid);
-      if (targetIndex >= 0) {
-        const [consumedCard] = draft.hand.splice(targetIndex, 1);
-        const consumedDef = CARDS[consumedCard.cardId];
-        draft.player.mana += Math.min(
-          amount,
-          calculateCardCost(draft.player, consumedCard, consumedDef),
-        );
+      case 'block':
+        draft.player.block += amount;
+        break;
+      case 'draw':
+        drawCards(draft, amount);
+        break;
+      case 'mana':
+        draft.player.mana += amount;
+        break;
+      case 'selfDamage':
+        damagePlayer(draft, amount);
+        break;
+      case 'focus':
+        draft.player.focus += amount;
+        break;
+      case 'drawIfFirstElement':
+        if (context.isFirstElement) drawCards(draft, amount);
+        break;
+      case 'discountLightningIfPreviousFire':
+        if (context.previousElement === 'fire') {
+          draft.player.nextLightningDiscount = Math.max(
+            draft.player.nextLightningDiscount,
+            amount,
+          );
+        }
+        break;
+      case 'damageIfPreviousFrost':
+        if (context.previousElement === 'frost' && targetEnemy) {
+          damageEnemy(draft, targetEnemy, addResonanceAttackBonus(amount));
+        }
+        break;
+      case 'prismaticEcho':
+        draft.player.prismaticEcho += amount;
+        break;
+      case 'dismantle': {
+        if (targetCardUid) {
+          const targetIndex = draft.hand.findIndex((item) => item.uid === targetCardUid);
+          if (targetIndex >= 0) {
+            const [consumedCard] = draft.hand.splice(targetIndex, 1);
+            const consumedDef = CARDS[consumedCard.cardId];
+            draft.player.mana += Math.min(
+              amount,
+              calculateCardCost(draft.player, consumedCard, consumedDef),
+            );
+          }
+        }
+        break;
       }
-    }
-
-    if (effect.type === 'delay' && targetCardUid) {
-      const targetIndex = draft.hand.findIndex((item) => item.uid === targetCardUid);
-      if (targetIndex >= 0) {
-        const [delayedCard] = draft.hand.splice(targetIndex, 1);
-        const enhancedCard = {
-          ...delayedCard,
-          effectMultiplier: Math.max(delayedCard.effectMultiplier ?? 1, 1.5),
-        };
-        delete enhancedCard.temporaryCost;
-        draft.delayed.push(enhancedCard);
+      case 'delay': {
+        if (targetCardUid) {
+          const targetIndex = draft.hand.findIndex((item) => item.uid === targetCardUid);
+          if (targetIndex >= 0) {
+            const [delayedCard] = draft.hand.splice(targetIndex, 1);
+            const enhancedCard = {
+              ...delayedCard,
+              effectMultiplier: Math.max(delayedCard.effectMultiplier ?? 1, 1.5),
+            };
+            delete enhancedCard.temporaryCost;
+            draft.delayed.push(enhancedCard);
+          }
+        }
+        break;
       }
-    }
-
-    if (effect.type === 'spendManaBlock') {
-      draft.player.block += draft.player.mana * amount;
-      draft.player.mana = 0;
-    }
-
-    if (effect.type === 'damagePerElement' && targetEnemy) {
-      damageEnemy(
-        draft,
-        targetEnemy,
-        addResonanceAttackBonus(amount * context.distinctElementCount),
-      );
-    }
-
-    if (effect.type === 'resonanceRefund' && context.isResonant) {
-      draft.player.mana += amount;
-    }
-
-    if (effect.type === 'polymorph' && targetEnemy) {
-      targetEnemy.polymorphTurns = Math.max(targetEnemy.polymorphTurns, amount);
+      case 'spendManaBlock':
+        draft.player.block += draft.player.mana * amount;
+        draft.player.mana = 0;
+        break;
+      case 'damagePerElement':
+        if (targetEnemy) {
+          damageEnemy(
+            draft,
+            targetEnemy,
+            addResonanceAttackBonus(amount * context.distinctElementCount),
+          );
+        }
+        break;
+      case 'resonanceRefund':
+        if (context.isResonant) draft.player.mana += amount;
+        break;
+      case 'clearElementMarks':
+        draft.player.elementMarks = [];
+        draft.player.resonanceAttackBonusReady = false;
+        break;
+      case 'polymorph':
+        if (targetEnemy) {
+          targetEnemy.polymorphTurns = Math.max(targetEnemy.polymorphTurns, amount);
+        }
+        break;
+      case 'exhaustSelf':
+        break;
+      default:
+        assertNever(effect);
     }
   }
 };
@@ -424,7 +457,7 @@ const returnDelayedCards = (draft: GameState) => {
       delete discardedCard.effectMultiplier;
       draft.discard.push(discardedCard);
     } else {
-      draft.hand.push(card);
+      draft.hand.push({ ...card, temporaryCost: 0 });
     }
   }
 };
@@ -470,7 +503,10 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
   }
 
   if (action.type === 'start') {
-    const encounter = ENCOUNTERS.find((item) => item.id === action.encounterId) ?? ENCOUNTERS[0];
+    const encounter = ENCOUNTERS.find((item) => item.id === action.encounterId);
+    if (!encounter) {
+      throw new Error(`找不到關卡資料：${action.encounterId}`);
+    }
     draft.phase = 'playing';
     draft.encounterId = encounter.id;
     draft.turn = 1;
@@ -491,16 +527,15 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     const card = draft.hand.find((item) => item.uid === action.cardUid);
     if (!card) return;
 
-    const def = CARDS[card.cardId];
-    if (draft.player.mana < calculateCardCost(draft.player, card, def)) {
+    if (draft.player.mana < calculateCardCost(draft.player, card, CARDS[card.cardId])) {
       return;
     }
 
-    if (def.target === 'enemy' || cardNeedsHandTarget(def)) {
-      draft.selectedCardUid = action.cardUid;
-    } else {
-      playCard(draft, action.cardUid);
-    }
+    draft.selectedCardUid = action.cardUid;
+  }
+
+  if (action.type === 'playCard') {
+    playCard(draft, action.cardUid);
   }
 
   if (action.type === 'cancelSelection') {

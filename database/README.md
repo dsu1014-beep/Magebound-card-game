@@ -1,23 +1,42 @@
 # CardGAME 內容資料庫
 
-`data/cardgame.sqlite` 是目前卡牌、元素、卡牌效果、初始牌組、通關獎勵池、怪物、行動模式、怪物圖片、陣亡圖片與既有關卡的內容資料庫。
+`database/schema.sql` 與 `database/seed.sql` 是遊戲內容的唯一來源。`data/cardgame.sqlite` 只是本機產生的快取，不加入 Git，也不應直接修改。
 
 ## 常用指令
 
 ```powershell
 npm run data:sync
 npm run data:inspect
-npm run data:apply -- database/changes/你的修改.sql
 ```
 
-- `data:sync`：建立資料庫、加入初始資料，並產生 `src/generated/game-data.ts`。
+- `data:sync`：刪除舊快取，依 `schema.sql` 與 `seed.sql` 從零建立資料庫，再產生 `src/generated/game-data.ts`。
 - `data:inspect`：列出目前卡牌與怪物。
-- `data:apply`：在交易中套用一份 SQL 修改，成功後自動重新產生前端資料。
 - `npm run dev` 與 `npm run build` 會先自動執行 `data:sync`。
+
+## 修改內容
+
+直接編輯 `database/seed.sql`；若新增欄位或資料表，再同步修改 `database/schema.sql`。完成後執行：
+
+```powershell
+npm run data:sync
+npm test
+```
+
+舊的 migration 檔不再保留；內容異動直接整理進 `schema.sql` 或 `seed.sql`，Git 歷史負責保存修改紀錄。
+
+### 卡牌音效
+
+`cards.sound_slot` 是選填的個別音效。留空時會依 `element` 使用元素預設音效；只有需要不同聲音的卡牌才指定它。
+
+```sql
+UPDATE cards SET sound_slot = 'spellArcane' WHERE id = 'C_007';
+```
+
+新增新的音效名稱時，也要在 `src/game/presentation.ts` 的 `SOUND_SOURCES` 登記實際檔案，並把名稱加入 `database/schema.sql` 的允許清單。
 
 ## 新增怪物範例
 
-建立 `database/changes/add-forest-wolf.sql`：
+在 `database/seed.sql` 加入：
 
 ```sql
 INSERT INTO monsters (id, name, max_hp, default_image)
@@ -35,7 +54,7 @@ INSERT INTO monster_intents (monster_id, position, intent_type, amount) VALUES
 確認 `public/forest-wolf.png` 已存在，再執行：
 
 ```powershell
-npm run data:apply -- database/changes/add-forest-wolf.sql
+npm run data:sync
 ```
 
 ## 優點
@@ -47,7 +66,7 @@ npm run data:apply -- database/changes/add-forest-wolf.sql
 
 ## 限制
 
-- 修改 SQLite 後需要重新同步或建置，網頁才會看到新資料。
+- 修改 seed 後需要重新同步或建置，網頁才會看到新資料。
 - 靜態瀏覽器不能直接安全寫入本機 SQLite；目前資料庫保存的是遊戲內容，不是玩家帳號與雲端進度。
 - 若未來需要多人同時修改、跨裝置存檔或線上營運，應改為後端 SQL 服務，例如 PostgreSQL 或託管的 SQLite/D1。
 

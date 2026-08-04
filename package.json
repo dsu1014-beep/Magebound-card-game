@@ -1,20 +1,24 @@
 {
-  "name": "daniel-card-game",
+  "name": "magebound-card-game",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "data:sync": "node scripts/sync-game-data.mjs",
     "data:inspect": "node scripts/inspect-content-db.mjs",
-    "data:apply": "node scripts/apply-content-sql.mjs",
     "predev": "npm run data:sync",
     "dev": "vite --port=3000 --host=0.0.0.0",
     "prebuild": "npm run data:sync",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "powershell -NoProfile -Command \"Remove-Item -Recurse -Force dist -ErrorAction SilentlyContinue\"",
+    "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:ui": "vitest run src/App.test.tsx",
+    "test:e2e": "playwright test",
+    "assets:check": "node scripts/check-asset-budget.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run assets:check"
   },
   "dependencies": {
     "immer": "^11.1.8",
@@ -23,12 +27,15 @@
     "react-dom": "^19.0.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.14",
+    "@playwright/test": "^1.62.1",
+    "@testing-library/jest-dom": "^7.0.0",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/node": "^22.14.0",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.0.4",
-    "tailwindcss": "^4.1.14",
+    "jsdom": "^30.0.1",
     "typescript": "~5.8.2",
     "vite": "^6.2.3",
     "vitest": "^4.1.10"

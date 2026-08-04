@@ -1,23 +1,23 @@
 INSERT INTO cards (id, name, cost, kind, target, element, description, image) VALUES
-  ('C_001', '火花', 1, 'attack', 'enemy', 'fire', '造成 6 點傷害。', '/card-art/C_001-spark-v1.png'),
-  ('C_002', '冰盾術', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。', '/card-art/C_002-ice-shield-v1.png'),
-  ('C_003', '岩石屏障', 2, 'skill', 'self', 'earth', '獲得 13 點護盾。', '/card-art/C_003-rock-barrier-v1.png'),
-  ('C_004', '連環閃電', 2, 'attack', 'enemy', 'lightning', '造成 5 點傷害 2 次。', '/card-art/C_004-chain-lightning-v1.png'),
-  ('C_005', '元素過載', 0, 'skill', 'self', 'arcane', '獲得 2 法力，受到 3 傷害。', '/card-art/C_005-elemental-overload-v1.png'),
-  ('C_006', '魔力引導', 1, 'power', 'self', 'arcane', '本戰鬥攻擊傷害 +2。', '/card-art/C_006-mana-channel-v1.png'),
-  ('C_007', '爆炎火球', 3, 'attack', 'enemy', 'fire', '造成 18 點傷害。', '/card-art/C_007-explosive-fireball-v1.png'),
-  ('C_008', '奧術智慧', 1, 'skill', 'self', 'arcane', '抽 2 張牌。', '/card-art/C_008-arcane-wisdom-v1.png'),
-  ('C_009', '暴風雪', 4, 'attack', 'allEnemies', 'frost', '對所有敵人造成 12 點傷害，獲得 8 護盾。', '/card-art/C_009-blizzard-v1.png'),
-  ('C_010', '天降隕石', 6, 'attack', 'enemy', 'fire', '造成 38 點傷害。', '/card-art/C_010-meteor-v1.png'),
-  ('C_011', '餘燼探針', 0, 'attack', 'enemy', 'fire', '造成 3 點傷害。若為本回合第一張火焰牌，抽 1 張牌。', '/card-art/C_011-ember-probe-v1.png'),
-  ('C_012', '冰鏡轉相', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。若上一張牌是火焰，下一張雷電牌費用 -1。', '/card-art/C_012-ice-mirror-v1.png'),
-  ('C_013', '引雷術', 1, 'attack', 'enemy', 'lightning', '造成 4 點傷害 2 次。若上一張牌是冰霜，再造成 4 點傷害。', '/card-art/C_013-call-lightning-v1.png'),
-  ('C_014', '稜鏡回聲', 1, 'power', 'self', 'arcane', '本場戰鬥首次點亮不同元素時獲得 2 護盾；集齊三相時抽 1 張牌。', '/card-art/C_014-prismatic-echo-v1.png'),
-  ('C_015', '逆相拆解', 0, 'skill', 'self', 'arcane', '消耗另一張手牌，獲得等同其費用的法力，最多 2 點。', '/card-art/C_015-inverse-dismantle-v1.png'),
-  ('C_016', '延遲施法', 1, 'skill', 'self', 'arcane', '封存另一張手牌；下回合返回手牌，效果提升 50%（一次）。', '/card-art/C_016-delayed-casting-v1.png'),
-  ('C_017', '奧術保險', 0, 'skill', 'self', 'arcane', '消耗所有剩餘法力，每點獲得 5 點護盾。消耗。', '/card-art/C_017-arcane-insurance-v1.png'),
-  ('C_018', '三相坍縮', 3, 'attack', 'enemy', 'arcane', '造成 8 點傷害；本場戰鬥每點亮一種元素，再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。', '/card-art/C_018-tri-collapse-v1.png'),
-  ('C_019', '變形術', 2, 'skill', 'enemy', 'arcane', '將一名敵人變成綿羊，跳過它下一個回合。', '/card-art/C_019-polymorph-v1.png')
+  ('C_001', '火花', 1, 'attack', 'enemy', 'fire', '造成 6 點傷害。', '/card-art/C_001-spark-v1.webp'),
+  ('C_002', '冰盾術', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。', '/card-art/C_002-ice-shield-v1.webp'),
+  ('C_003', '岩石屏障', 2, 'skill', 'self', 'earth', '獲得 13 點護盾。', '/card-art/C_003-rock-barrier-v1.webp'),
+  ('C_004', '連環閃電', 2, 'attack', 'enemy', 'lightning', '造成 5 點傷害 2 次。', '/card-art/C_004-chain-lightning-v1.webp'),
+  ('C_005', '元素過載', 0, 'skill', 'self', 'arcane', '獲得 2 法力，受到 3 傷害。', '/card-art/C_005-elemental-overload-v1.webp'),
+  ('C_006', '魔力引導', 1, 'power', 'self', 'arcane', '本戰鬥攻擊傷害 +2。', '/card-art/C_006-mana-channel-v1.webp'),
+  ('C_007', '爆炎火球', 3, 'attack', 'enemy', 'fire', '造成 18 點傷害。', '/card-art/C_007-explosive-fireball-v1.webp'),
+  ('C_008', '奧術智慧', 1, 'skill', 'self', 'arcane', '抽 2 張牌。', '/card-art/C_008-arcane-wisdom-v1.webp'),
+  ('C_009', '暴風雪', 4, 'attack', 'allEnemies', 'frost', '對所有敵人造成 12 點傷害，獲得 8 護盾。', '/card-art/C_009-blizzard-v1.webp'),
+  ('C_010', '天降隕石', 6, 'attack', 'enemy', 'fire', '造成 38 點傷害。', '/card-art/C_010-meteor-v1.webp'),
+  ('C_011', '餘燼探針', 0, 'attack', 'enemy', 'fire', '造成 3 點傷害。若為本回合第一張火焰牌，抽 1 張牌。', '/card-art/C_011-ember-probe-v1.webp'),
+  ('C_012', '冰鏡轉相', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。若上一張牌是火焰，下一張雷電牌費用 -1。', '/card-art/C_012-ice-mirror-v1.webp'),
+  ('C_013', '引雷術', 1, 'attack', 'enemy', 'lightning', '造成 4 點傷害 2 次。若上一張牌是冰霜，再造成 4 點傷害。', '/card-art/C_013-call-lightning-v1.webp'),
+  ('C_014', '稜鏡回聲', 1, 'power', 'self', 'arcane', '本場戰鬥首次點亮不同元素時獲得 2 護盾；集齊三相時抽 1 張牌。', '/card-art/C_014-prismatic-echo-v1.webp'),
+  ('C_015', '逆相拆解', 0, 'skill', 'self', 'arcane', '消耗另一張手牌，獲得等同其費用的法力，最多 2 點。', '/card-art/C_015-inverse-dismantle-v1.webp'),
+  ('C_016', '延遲施法', 1, 'skill', 'self', 'arcane', '封存另一張手牌；下回合返回手牌，效果提升 50%（一次）。', '/card-art/C_016-delayed-casting-v1.webp'),
+  ('C_017', '奧術保險', 0, 'skill', 'self', 'arcane', '消耗所有剩餘法力，每點獲得 5 點護盾。消耗。', '/card-art/C_017-arcane-insurance-v1.webp'),
+  ('C_018', '三相坍縮', 3, 'attack', 'enemy', 'arcane', '造成 8 點傷害；本場戰鬥每點亮一種元素，再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。', '/card-art/C_018-tri-collapse-v1.webp'),
+  ('C_019', '變形術', 2, 'skill', 'enemy', 'arcane', '將一名敵人變成綿羊，跳過它下一個回合。', '/card-art/C_019-polymorph-v1.webp')
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name,
   cost = excluded.cost,
@@ -57,14 +57,15 @@ INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALU
   ('C_018', 0, 'damage', 8),
   ('C_018', 1, 'damagePerElement', 8),
   ('C_018', 2, 'resonanceRefund', 1),
+  ('C_018', 3, 'clearElementMarks', 0),
   ('C_019', 0, 'polymorph', 1);
 
 INSERT INTO monsters (id, name, max_hp, default_image, death_image) VALUES
-  ('SLIME', '訓練史萊姆', 42, '/forest-slime-concept-v1.png', '/slime-defeated-v1.png'),
-  ('GREENSLIME', '猛攻史萊姆', 30, '/forest-slime-concept-v1.png', '/slime-defeated-v1.png'),
-  ('BLUESLIME', '守衛史萊姆', 34, '/forest-slime-concept-v1.png', '/slime-defeated-v1.png'),
-  ('LITTLEGOBLIN', '小哥布林', 28, '/forest-goblin-scout-v1.png', '/forest-goblin-scout-defeated-v1.png'),
-  ('SLIMEKING', '史萊姆王', 108, '/forest-slime-king-v1.png', '/slime-defeated-v1.png')
+  ('SLIME', '訓練史萊姆', 42, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
+  ('GREENSLIME', '猛攻史萊姆', 30, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
+  ('BLUESLIME', '守衛史萊姆', 34, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
+  ('LITTLEGOBLIN', '小哥布林', 28, '/forest-goblin-scout-v1.webp', '/forest-goblin-scout-defeated-v1.webp'),
+  ('SLIMEKING', '史萊姆王', 108, '/forest-slime-king-v1.webp', '/slime-defeated-v1.webp')
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name,
   max_hp = excluded.max_hp,
@@ -73,20 +74,20 @@ ON CONFLICT(id) DO UPDATE SET
   is_enabled = 1;
 
 INSERT INTO monster_images (monster_id, position, image) VALUES
-  ('SLIME', 0, '/forest-slime-concept-v1.png'),
-  ('SLIME', 1, '/forest-slime-orange-v1.png'),
-  ('SLIME', 2, '/forest-slime-green-v1.png'),
-  ('SLIME', 3, '/forest-slime-violet-v1.png'),
-  ('GREENSLIME', 0, '/forest-slime-concept-v1.png'),
-  ('GREENSLIME', 1, '/forest-slime-orange-v1.png'),
-  ('GREENSLIME', 2, '/forest-slime-green-v1.png'),
-  ('GREENSLIME', 3, '/forest-slime-violet-v1.png'),
-  ('BLUESLIME', 0, '/forest-slime-concept-v1.png'),
-  ('BLUESLIME', 1, '/forest-slime-orange-v1.png'),
-  ('BLUESLIME', 2, '/forest-slime-green-v1.png'),
-  ('BLUESLIME', 3, '/forest-slime-violet-v1.png'),
-  ('LITTLEGOBLIN', 0, '/forest-goblin-scout-v1.png'),
-  ('SLIMEKING', 0, '/forest-slime-king-v1.png')
+  ('SLIME', 0, '/forest-slime-concept-v1.webp'),
+  ('SLIME', 1, '/forest-slime-orange-v1.webp'),
+  ('SLIME', 2, '/forest-slime-green-v1.webp'),
+  ('SLIME', 3, '/forest-slime-violet-v1.webp'),
+  ('GREENSLIME', 0, '/forest-slime-concept-v1.webp'),
+  ('GREENSLIME', 1, '/forest-slime-orange-v1.webp'),
+  ('GREENSLIME', 2, '/forest-slime-green-v1.webp'),
+  ('GREENSLIME', 3, '/forest-slime-violet-v1.webp'),
+  ('BLUESLIME', 0, '/forest-slime-concept-v1.webp'),
+  ('BLUESLIME', 1, '/forest-slime-orange-v1.webp'),
+  ('BLUESLIME', 2, '/forest-slime-green-v1.webp'),
+  ('BLUESLIME', 3, '/forest-slime-violet-v1.webp'),
+  ('LITTLEGOBLIN', 0, '/forest-goblin-scout-v1.webp'),
+  ('SLIMEKING', 0, '/forest-slime-king-v1.webp')
 ON CONFLICT(monster_id, position) DO UPDATE SET
   image = excluded.image;
 

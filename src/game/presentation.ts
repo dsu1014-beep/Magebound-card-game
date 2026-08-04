@@ -1,9 +1,12 @@
-export type SpellVisual = 'fire' | 'frost' | 'lightning' | 'arcane';
+import type { CardEffect, CardElement } from '../types';
+
+export type SpellVisual = CardElement;
 
 export const SPELL_GIF_SOURCES: Record<SpellVisual, string | null> = {
   fire: '/spell-gif/fire-impact-v1.gif',
   frost: '/spell-gif/frost-impact-v1.gif',
   lightning: '/spell-gif/lightning-impact-v1.gif',
+  earth: null,
   arcane: null,
 };
 
@@ -28,48 +31,57 @@ export const SOUND_SOURCES: Record<SoundSlot, string | null> = {
   playerDefeat: null,
 };
 
-const CARD_SOUND_SLOTS: Record<string, SoundSlot> = {
-  C_001: 'spellFire',
-  C_002: 'spellFrost',
-  C_003: 'spellStone',
-  C_004: 'spellLightning',
-  C_005: 'spellArcane',
-  C_006: 'spellArcane',
-  C_007: 'spellFire',
-  C_008: 'spellArcane',
-  C_009: 'spellFrost',
-  C_010: 'spellFire',
-  C_011: 'spellFire',
-  C_012: 'spellFrost',
-  C_013: 'spellLightning',
-  C_014: 'spellArcane',
-  C_015: 'spellArcane',
-  C_016: 'spellArcane',
-  C_017: 'spellArcane',
-  C_018: 'spellArcane',
-  C_019: 'spellArcane',
+const SOUND_SLOT_BY_ELEMENT: Record<CardElement, SoundSlot> = {
+  fire: 'spellFire',
+  frost: 'spellFrost',
+  lightning: 'spellLightning',
+  earth: 'spellStone',
+  arcane: 'spellArcane',
 };
 
-const CARD_VISUALS: Record<string, SpellVisual> = {
-  C_001: 'fire',
-  C_004: 'lightning',
-  C_007: 'fire',
-  C_009: 'frost',
-  C_010: 'fire',
-  C_011: 'fire',
-  C_012: 'frost',
-  C_013: 'lightning',
-  C_018: 'arcane',
-  C_019: 'arcane',
+const assertNever = (value: never): never => {
+  throw new Error(`未處理的卡牌效果：${JSON.stringify(value)}`);
 };
 
-export const getCardVisual = (cardId: string): SpellVisual =>
-  CARD_VISUALS[cardId] ?? 'arcane';
+export const effectHasEnemyPresentation = (effect: CardEffect): boolean => {
+  switch (effect.type) {
+    case 'damage':
+    case 'damageIfPreviousFrost':
+    case 'damagePerElement':
+    case 'polymorph':
+      return true;
+    case 'block':
+    case 'draw':
+    case 'mana':
+    case 'selfDamage':
+    case 'focus':
+    case 'drawIfFirstElement':
+    case 'discountLightningIfPreviousFire':
+    case 'prismaticEcho':
+    case 'dismantle':
+    case 'delay':
+    case 'spendManaBlock':
+    case 'resonanceRefund':
+    case 'clearElementMarks':
+    case 'exhaustSelf':
+      return false;
+    default:
+      return assertNever(effect);
+  }
+};
+
+export const getCardVisual = (element: CardElement): SpellVisual => element;
 
 export const getSpellGif = (visual: SpellVisual) => SPELL_GIF_SOURCES[visual];
 
-export const getCardSoundSlot = (cardId: string): SoundSlot =>
-  CARD_SOUND_SLOTS[cardId] ?? 'spellArcane';
+const isSoundSlot = (slot: string): slot is SoundSlot => slot in SOUND_SOURCES;
+
+export const getCardSoundSlot = (
+  element: CardElement,
+  override?: string | null,
+): SoundSlot => override && isSoundSlot(override)
+  ? override
+  : SOUND_SLOT_BY_ELEMENT[element];
 
 export const playSound = (slot: SoundSlot, volume = 0.72) => {
   const source = SOUND_SOURCES[slot];
@@ -80,6 +92,6 @@ export const playSound = (slot: SoundSlot, volume = 0.72) => {
   void audio.play().catch(() => undefined);
 };
 
-export const playCardSound = (cardId: string) => {
-  playSound(getCardSoundSlot(cardId));
+export const playCardSound = (element: CardElement, override?: string | null) => {
+  playSound(getCardSoundSlot(element, override));
 };

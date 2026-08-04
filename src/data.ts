@@ -5,10 +5,10 @@ import {
   GENERATED_REWARD_POOL,
   GENERATED_STARTER_DECK,
 } from './generated/game-data';
-import type { CardDef, EnemyDef } from './types';
+import type { CardDef, EncounterDef, EnemyDef, RewardPoolEntry } from './types';
 
-export const CARDS = GENERATED_CARDS as unknown as Record<string, CardDef>;
+export const CARDS: Readonly<Record<string, CardDef>> = GENERATED_CARDS;
 export const STARTER_DECK = [...GENERATED_STARTER_DECK];
-export const REWARD_POOL = [...GENERATED_REWARD_POOL];
-export const ENEMIES = GENERATED_ENEMIES as unknown as Record<string, EnemyDef>;
-export const ENCOUNTERS = GENERATED_ENCOUNTERS;
+export const REWARD_POOL: readonly RewardPoolEntry[] = GENERATED_REWARD_POOL;
+export const ENEMIES: Readonly<Record<string, EnemyDef>> = GENERATED_ENEMIES;
+export const ENCOUNTERS: readonly EncounterDef[] = GENERATED_ENCOUNTERS;

@@ -18,9 +18,9 @@ describe('card artwork', () => {
   });
 
   it('哥布林與史萊姆王使用新的敵人圖片', () => {
-    expect(ENEMIES.LITTLEGOBLIN.image).toBe('/forest-goblin-scout-v1.png');
-    expect(ENEMIES.LITTLEGOBLIN.deathImage).toBe('/forest-goblin-scout-defeated-v1.png');
-    expect(ENEMIES.SLIMEKING.image).toBe('/forest-slime-king-v1.png');
+    expect(ENEMIES.LITTLEGOBLIN.image).toBe('/forest-goblin-scout-v1.webp');
+    expect(ENEMIES.LITTLEGOBLIN.deathImage).toBe('/forest-goblin-scout-defeated-v1.webp');
+    expect(ENEMIES.SLIMEKING.image).toBe('/forest-slime-king-v1.webp');
     expect(
       [
         ENEMIES.LITTLEGOBLIN.image,

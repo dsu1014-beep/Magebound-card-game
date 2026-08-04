@@ -47,6 +47,7 @@ import {
 import {
   getCardVisual,
   getSpellGif,
+  effectHasEnemyPresentation,
   playCardSound,
   playSound,
   type SpellVisual,
@@ -59,13 +60,16 @@ import {
 } from './game/reducer';
 import type { CardElement, CardInstance, EnemyState, Intent } from './types';
 
-const HERO_IMAGE = '/hero-v4.png';
-const HERO_CHIBI_IMAGE = '/hero-chibi-v2.png';
-const HERO_CHIBI_DEFEATED_IMAGE = '/hero-chibi-defeated-v1.png';
-const MANA_ICON_IMAGE = '/mana-crystal-v1.png';
-const BATTLEGROUND_IMAGE = '/battleground-v2.png';
-const BATTLE_MUSIC_SOURCE = '/battlemusic.mp3';
-const MENU_MUSIC_SOURCE = '/menu-bgm.mp3';
+const HERO_IMAGE = '/hero-v4.webp';
+const HERO_CHIBI_IMAGE = '/hero-chibi-v2.webp';
+const HERO_CHIBI_DEFEATED_IMAGE = '/hero-chibi-defeated-v1.webp';
+const MANA_ICON_IMAGE = '/mana-crystal-v1.webp';
+const BATTLEGROUND_IMAGE = '/battleground-v2.webp';
+const BATTLE_MUSIC_SOURCE = '/battlemusic.ogg';
+const MENU_MUSIC_SOURCE = '/menu-bgm.ogg';
+const CARD_RESOLUTION_LOCK_MS = 520;
+const ENEMY_IMPACT_LOCK_MS = 1120;
+const ENEMY_TURN_LOCK_MS = 520;
 
 type BattleMode = 'training' | 'campaign';
 type MenuView = 'main' | 'character';
@@ -561,7 +565,7 @@ function CharacterMenu({
   );
 }
 
-function EnemyCard({
+export function EnemyCard({
   enemy,
   impact,
   selectable,
@@ -574,6 +578,7 @@ function EnemyCard({
   dragOver: boolean;
   onTarget: () => void;
 }) {
+  const artCropRef = useRef<HTMLDivElement | null>(null);
   const intent = intentLabel(enemy.intent);
   const polymorphed = enemy.polymorphTurns > 0;
   const visibleIntent = polymorphed
@@ -584,9 +589,28 @@ function EnemyCard({
   const artSource = defeated && enemy.deathImage
     ? enemy.deathImage
     : polymorphed
-      ? '/polymorph-sheep-v1.png'
+      ? '/polymorph-sheep-v1.webp'
       : enemy.image;
   const spellGif = impact ? getSpellGif(impact.type) : null;
+
+  useEffect(() => {
+    const crop = artCropRef.current;
+    if (!impact || !crop || typeof crop.animate !== 'function') return;
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const animation = crop.animate([
+      { filter: 'brightness(1)', transform: 'translateX(0)' },
+      { filter: 'brightness(1.7)', transform: 'translateX(-7px)', offset: 0.18 },
+      { transform: 'translateX(6px)', offset: 0.38 },
+      { transform: 'translateX(-3px)', offset: 0.58 },
+      { filter: 'brightness(1)', transform: 'translateX(0)' },
+    ], {
+      duration: reduceMotion ? 1 : 520,
+      easing: 'ease-out',
+    });
+
+    return () => animation.cancel();
+  }, [impact?.key]);
 
   return (
     <button
@@ -606,10 +630,7 @@ function EnemyCard({
         {visibleIntent.amount !== null && <span>{visibleIntent.amount}</span>}
       </div>
 
-      <div
-        key={`${artSource}-${impact?.key ?? 0}`}
-        className={`enemy-art-crop ${impact ? 'is-hit' : ''}`}
-      >
+      <div ref={artCropRef} className="enemy-art-crop">
         <img
           className={`enemy-art ${defeated ? 'is-defeated-art' : ''} ${polymorphed && !defeated ? 'is-polymorphed-art' : ''}`}
           src={artSource}
@@ -617,14 +638,16 @@ function EnemyCard({
           draggable={false}
         />
         {impact && (
-          spellGif ? (
-            <img className="spell-impact-gif" src={spellGif} alt="" draggable={false} />
-          ) : (
-            <span className={`spell-impact ${impact.type}`} aria-hidden="true">
-              <span className="spell-core" />
-              <span className="spell-ring" />
-            </span>
-          )
+          <span key={impact.key} className="enemy-impact-layer" aria-hidden="true">
+            {spellGif ? (
+              <img className="spell-impact-gif" src={spellGif} alt="" draggable={false} />
+            ) : (
+              <span className={`spell-impact ${impact.type}`}>
+                <span className="spell-core" />
+                <span className="spell-ring" />
+              </span>
+            )}
+          </span>
         )}
       </div>
 
@@ -821,7 +844,13 @@ export default function App() {
   const [aiming, setAiming] = useState<AimingState | null>(null);
   const aimingRef = useRef<AimingState | null>(null);
   const [dragOverEnemyUid, setDragOverEnemyUid] = useState<string | null>(null);
-  const aimingActive = aiming !== null;
+  const [dragOverBattlefield, setDragOverBattlefield] = useState(false);
+  const [interactionLocked, setInteractionLocked] = useState(false);
+  const interactionLockedRef = useRef(false);
+  const interactionLockTimerRef = useRef<number | null>(null);
+  const battleScreenRef = useRef<HTMLElement | null>(null);
+  const topBarRef = useRef<HTMLElement | null>(null);
+  const handRowRef = useRef<HTMLElement | null>(null);
   const aimingDef = useMemo(() => {
     const aimingCard = state.hand.find((card) => card.uid === aiming?.cardUid);
     return aimingCard ? CARDS[aimingCard.cardId] : null;
@@ -833,6 +862,19 @@ export default function App() {
   const campaignStage = campaignProgress ? GENERAL_STAGES[campaignProgress.stageIndex] : null;
   const campaignWon = battleMode === 'campaign' && state.phase === 'won' && campaignProgress !== null;
   const finalCampaignWin = campaignWon && isFinalCampaignStage(campaignProgress);
+
+  const lockInteractionsFor = (duration: number) => {
+    interactionLockedRef.current = true;
+    setInteractionLocked(true);
+    if (interactionLockTimerRef.current !== null) {
+      window.clearTimeout(interactionLockTimerRef.current);
+    }
+    interactionLockTimerRef.current = window.setTimeout(() => {
+      interactionLockedRef.current = false;
+      setInteractionLocked(false);
+      interactionLockTimerRef.current = null;
+    }, duration);
+  };
 
   const runScreenTransition = (swapScreen: () => void) => {
     if (transitionInProgressRef.current) return;
@@ -871,17 +913,13 @@ export default function App() {
     const def = CARDS[card.cardId];
     if (state.player.mana < getCardCost(state, card)) return;
 
-    playCardSound(card.cardId);
+    const hasEnemyPresentation = def.effects.some(effectHasEnemyPresentation);
+    lockInteractionsFor(hasEnemyPresentation ? ENEMY_IMPACT_LOCK_MS : CARD_RESOLUTION_LOCK_MS);
+    playCardSound(def.element, def.soundSlot);
     if (def.effects.some((effect) => effect.type === 'selfDamage')) {
       triggerPlayerHit();
     }
 
-    const hasEnemyPresentation = def.effects.some(
-      (effect) => effect.type === 'damage'
-        || effect.type === 'damageIfPreviousFrost'
-        || effect.type === 'damagePerElement'
-        || effect.type === 'polymorph',
-    );
     if (!hasEnemyPresentation) return;
 
     const enemyUids = def.target === 'allEnemies'
@@ -891,7 +929,7 @@ export default function App() {
 
     const key = impactNonceRef.current + 1;
     impactNonceRef.current = key;
-    const impact = { key, type: getCardVisual(card.cardId) };
+    const impact = { key, type: getCardVisual(def.element) };
     setEnemyImpacts((current) => {
       const next = { ...current };
       enemyUids.forEach((enemyUid) => {
@@ -916,6 +954,9 @@ export default function App() {
     impactTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     if (playerHitTimerRef.current !== null) {
       window.clearTimeout(playerHitTimerRef.current);
+    }
+    if (interactionLockTimerRef.current !== null) {
+      window.clearTimeout(interactionLockTimerRef.current);
     }
   }, []);
 
@@ -978,7 +1019,17 @@ export default function App() {
   }, [state.player.block]);
 
   useEffect(() => {
-    if (!aimingActive) return;
+    const battlefieldContainsPoint = (x: number, y: number) => {
+      const screenRect = battleScreenRef.current?.getBoundingClientRect();
+      const topBarRect = topBarRef.current?.getBoundingClientRect();
+      const handRect = handRowRef.current?.getBoundingClientRect();
+      if (!screenRect || !topBarRect || !handRect) return false;
+
+      return x >= screenRect.left
+        && x <= screenRect.right
+        && y >= topBarRect.bottom
+        && y <= handRect.top;
+    };
 
     const enemyAtPoint = (x: number, y: number) => {
       const enemyElement = document
@@ -991,10 +1042,17 @@ export default function App() {
 
     const handlePointerMove = (event: PointerEvent) => {
       const current = aimingRef.current;
-      if (!current) return;
+      if (!current || interactionLockedRef.current) return;
 
       const targetEnemy = enemyAtPoint(event.clientX, event.clientY);
-      setDragOverEnemyUid(targetEnemy?.dataset.enemyId ?? null);
+      const currentCard = state.hand.find((card) => card.uid === current.cardUid);
+      const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
+      const needsEnemy = currentDef?.target === 'enemy';
+      setDragOverEnemyUid(needsEnemy ? targetEnemy?.dataset.enemyId ?? null : null);
+      setDragOverBattlefield(
+        Boolean(currentDef && !needsEnemy && !cardNeedsHandTarget(currentDef)
+          && battlefieldContainsPoint(event.clientX, event.clientY)),
+      );
       const next = { ...current, x: event.clientX, y: event.clientY };
       aimingRef.current = next;
       setAiming(next);
@@ -1002,15 +1060,34 @@ export default function App() {
 
     const handlePointerUp = (event: PointerEvent) => {
       const current = aimingRef.current;
+      if (interactionLockedRef.current) {
+        cancelAiming();
+        return;
+      }
       const targetEnemy = enemyAtPoint(event.clientX, event.clientY);
-      if (current && targetEnemy?.dataset.enemyId) {
+      const currentCard = current
+        ? state.hand.find((card) => card.uid === current.cardUid)
+        : null;
+      const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
+
+      if (current && currentDef?.target === 'enemy' && targetEnemy?.dataset.enemyId) {
         triggerCardPresentation(current.cardUid, [targetEnemy.dataset.enemyId]);
         dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid: targetEnemy.dataset.enemyId });
+      } else if (
+        current
+        && currentDef
+        && currentDef.target !== 'enemy'
+        && !cardNeedsHandTarget(currentDef)
+        && battlefieldContainsPoint(event.clientX, event.clientY)
+      ) {
+        triggerCardPresentation(current.cardUid);
+        dispatch({ type: 'playCard', cardUid: current.cardUid });
       }
 
       aimingRef.current = null;
       setAiming(null);
       setDragOverEnemyUid(null);
+      setDragOverBattlefield(false);
       dispatch({ type: 'cancelSelection' });
     };
 
@@ -1018,6 +1095,7 @@ export default function App() {
       aimingRef.current = null;
       setAiming(null);
       setDragOverEnemyUid(null);
+      setDragOverBattlefield(false);
       dispatch({ type: 'cancelSelection' });
     };
 
@@ -1029,7 +1107,7 @@ export default function App() {
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', cancelAiming);
     };
-  }, [aimingActive, state.enemies, state.hand, state.player.mana]);
+  }, [state.enemies, state.hand, state.player.mana]);
 
   if (state.phase === 'menu') {
     const openCharacterMenu = (mode: BattleMode) => {
@@ -1117,10 +1195,17 @@ export default function App() {
   const aimingShape = aiming ? aimingGeometry(aiming) : null;
 
   return (
-    <main className="battle-screen">
+    <main
+      ref={battleScreenRef}
+      className={`battle-screen ${dragOverBattlefield ? 'is-battlefield-drop-ready' : ''}`}
+      data-aiming-card={aimingDef?.id ?? ''}
+      data-aiming-target={aimingDef?.target ?? ''}
+      data-interaction-locked={interactionLocked ? 'true' : 'false'}
+      aria-busy={interactionLocked}
+    >
       <img className="battle-bg" src={BATTLEGROUND_IMAGE} alt="" />
 
-      <header className="top-bar">
+      <header ref={topBarRef} className="top-bar">
         {battleMode === 'campaign' && campaignStage && (
           <div className="campaign-stage">
             <span>一般模式</span>
@@ -1283,11 +1368,12 @@ export default function App() {
           </div>
         )}
 
-        <section className="hand-row" aria-label="手牌">
+        <section ref={handRowRef} className="hand-row" aria-label="手牌">
           {state.hand.map((card, index) => {
             const def = CARDS[card.cardId];
             const cost = getCardCost(state, card);
             const handTargetable = handTargetMode
+              && !interactionLocked
               && state.selectedCardUid !== null
               && state.selectedCardUid !== card.uid;
             return (
@@ -1298,9 +1384,10 @@ export default function App() {
                 index={index}
                 count={state.hand.length}
                 selected={state.selectedCardUid === card.uid}
-                affordable={state.player.mana >= cost && !battleEnded}
+                affordable={state.player.mana >= cost && !battleEnded && !interactionLocked}
                 handTargetable={handTargetable}
                 onPlay={() => {
+                  if (interactionLockedRef.current) return;
                   if (handTargetable) {
                     if (state.selectedCardUid) {
                       triggerCardPresentation(state.selectedCardUid);
@@ -1309,12 +1396,12 @@ export default function App() {
                     return;
                   }
 
-                  if (def.target !== 'enemy' && !cardNeedsHandTarget(def)) {
-                    triggerCardPresentation(card.uid);
+                  if (cardNeedsHandTarget(def)) {
+                    dispatch({ type: 'selectCard', cardUid: card.uid });
                   }
-                  dispatch({ type: 'selectCard', cardUid: card.uid });
                 }}
                 onAimStart={(event) => {
+                  if (interactionLockedRef.current) return;
                   if (!event.isPrimary || event.button !== 0) {
                     return;
                   }
@@ -1323,12 +1410,12 @@ export default function App() {
                     return;
                   }
 
-                  if (def.target !== 'enemy') {
+                  if (cardNeedsHandTarget(def)) {
                     return;
                   }
 
                   event.preventDefault();
-                  event.currentTarget.setPointerCapture(event.pointerId);
+                  event.currentTarget.setPointerCapture?.(event.pointerId);
                   const rect = event.currentTarget.getBoundingClientRect();
                   const startX = rect.left + rect.width / 2;
                   const startY = rect.top + 4;
@@ -1353,8 +1440,10 @@ export default function App() {
           <button
             className="end-turn-button"
             type="button"
-            disabled={battleEnded}
+            disabled={battleEnded || interactionLocked}
             onClick={() => {
+              if (interactionLockedRef.current) return;
+              lockInteractionsFor(ENEMY_TURN_LOCK_MS);
               if (state.enemies.some(
                 (enemy) => enemy.hp > 0
                   && enemy.polymorphTurns === 0

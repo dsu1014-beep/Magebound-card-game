@@ -40,15 +40,34 @@ export const advanceCampaign = (
   deckCardIds: [...progress.deckCardIds, rewardCardId],
 });
 
-export const createRewardChoices = (random = Math.random) => {
-  const shuffled = [...new Set(REWARD_POOL)].filter((cardId) => cardId in CARDS);
+export const createRewardChoices = (
+  random = Math.random,
+  rewardPool = REWARD_POOL,
+) => {
+  const candidates = rewardPool
+    .filter(({ cardId, weight }) => cardId in CARDS && Number.isFinite(weight) && weight > 0)
+    .map((entry) => ({ ...entry }));
+  const choices: string[] = [];
 
-  for (let index = shuffled.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1));
-    [shuffled[index], shuffled[swapIndex]] = [shuffled[swapIndex], shuffled[index]];
+  while (choices.length < 3 && candidates.length > 0) {
+    const totalWeight = candidates.reduce((total, entry) => total + entry.weight, 0);
+    const normalizedRandom = Math.min(Math.max(random(), 0), 1 - Number.EPSILON);
+    let threshold = normalizedRandom * totalWeight;
+    let selectedIndex = candidates.length - 1;
+
+    for (let index = 0; index < candidates.length; index += 1) {
+      threshold -= candidates[index].weight;
+      if (threshold < 0) {
+        selectedIndex = index;
+        break;
+      }
+    }
+
+    const [selected] = candidates.splice(selectedIndex, 1);
+    choices.push(selected.cardId);
   }
 
-  return shuffled.slice(0, 3);
+  return choices;
 };
 
 const isCampaignProgress = (value: unknown): value is CampaignProgress => {

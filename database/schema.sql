@@ -9,6 +9,15 @@ CREATE TABLE IF NOT EXISTS cards (
   element TEXT NOT NULL DEFAULT 'arcane' CHECK (
     element IN ('fire', 'frost', 'lightning', 'earth', 'arcane')
   ),
+  sound_slot TEXT CHECK (
+    sound_slot IS NULL OR sound_slot IN (
+      'spellFire',
+      'spellFrost',
+      'spellLightning',
+      'spellStone',
+      'spellArcane'
+    )
+  ),
   description TEXT NOT NULL,
   image TEXT NOT NULL,
   is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0, 1))
@@ -34,6 +43,7 @@ CREATE TABLE IF NOT EXISTS card_effects (
       'spendManaBlock',
       'damagePerElement',
       'resonanceRefund',
+      'clearElementMarks',
       'polymorph',
       'exhaustSelf'
     )
