@@ -115,3 +115,31 @@ test('玩家能進入訓練戰，拖曳攻擊牌命中敵人，並把自身牌�
 
   await expect(page.locator('.hero-chibi-block')).toContainText('7');
 });
+
+test('逆相拆解能以原本魔力不足的手牌為目標', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem('cardgame.generalCampaign.v2', JSON.stringify({
+      version: 2,
+      stageIndex: 0,
+      playerHp: 64,
+      deckCardIds: ['C_015', 'C_010'],
+    }));
+  });
+  await page.goto('/');
+
+  await page.getByRole('button', { name: /一般模式/ }).click();
+  await page.getByRole('heading', { name: '選擇角色' }).waitFor();
+  await page.getByRole('button', { name: '使用秘法使開始' }).click();
+  await page.getByRole('button', { name: '結束回合' }).waitFor();
+
+  await page.getByRole('button', { name: /逆相拆解/ }).click();
+  await expect(page.getByText('選擇另一張手牌')).toBeVisible();
+
+  const expensiveTarget = page.getByRole('button', { name: /天降隕石/ });
+  await expect(expensiveTarget).toBeEnabled();
+  await expensiveTarget.click();
+
+  await expect(expensiveTarget).toHaveCount(0);
+  await expect(page.getByLabel(/^魔力 /)).toHaveAttribute('aria-label', '魔力 5/3');
+});

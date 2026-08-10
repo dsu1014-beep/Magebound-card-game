@@ -1060,22 +1060,24 @@ export default function App() {
 
     const handlePointerUp = (event: PointerEvent) => {
       const current = aimingRef.current;
+      // A regular click on a hand-target card does not start an aiming gesture.
+      // Ignore that pointerup so its following click can select or consume a
+      // hand card without the global handler cancelling the selection first.
+      if (!current) return;
+
       if (interactionLockedRef.current) {
         cancelAiming();
         return;
       }
       const targetEnemy = enemyAtPoint(event.clientX, event.clientY);
-      const currentCard = current
-        ? state.hand.find((card) => card.uid === current.cardUid)
-        : null;
+      const currentCard = state.hand.find((card) => card.uid === current.cardUid);
       const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
 
-      if (current && currentDef?.target === 'enemy' && targetEnemy?.dataset.enemyId) {
+      if (currentDef?.target === 'enemy' && targetEnemy?.dataset.enemyId) {
         triggerCardPresentation(current.cardUid, [targetEnemy.dataset.enemyId]);
         dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid: targetEnemy.dataset.enemyId });
       } else if (
-        current
-        && currentDef
+        currentDef
         && currentDef.target !== 'enemy'
         && !cardNeedsHandTarget(currentDef)
         && battlefieldContainsPoint(event.clientX, event.clientY)
