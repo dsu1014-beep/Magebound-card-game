@@ -539,6 +539,11 @@ button:focus-visible {
   transform: none;
 }
 
+.enemy-row:has(.is-lunging) {
+  z-index: 90;
+  overflow: visible;
+}
+
 .enemy-card {
   position: relative;
   z-index: 81;
@@ -563,6 +568,10 @@ button:focus-visible {
   border: 0;
   background-color: transparent;
   box-shadow: none;
+}
+
+.enemy-card:has(.is-lunging) {
+  z-index: 84;
 }
 
 .enemy-card.is-defeated {
@@ -861,6 +870,169 @@ button:focus-visible {
   margin-top: 38px;
 }
 
+.skeleton-row {
+  position: absolute;
+  z-index: 42;
+  left: 50%;
+  bottom: clamp(152px, 18dvh, 210px);
+  width: 1px;
+  height: clamp(260px, 31dvh, 330px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.skeleton-row:has(.is-lunging) {
+  z-index: 90;
+}
+
+.is-lunging {
+  pointer-events: none;
+}
+
+.skeleton-unit {
+  position: relative;
+  width: min(220px, 13vw);
+  height: min(clamp(280px, 34dvh, 340px), 55vw);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #eef9f4;
+  display: grid;
+  grid-template-rows: 1fr auto auto;
+  place-items: end center;
+  gap: 1px;
+  cursor: pointer;
+  touch-action: none;
+  filter: drop-shadow(0 10px 8px rgba(0, 0, 0, 0.32));
+}
+
+.skeleton-replace-button {
+  min-width: 72px;
+  height: 36px;
+  border: 1px solid rgba(194, 224, 211, 0.42);
+  border-radius: 8px;
+  background: rgba(47, 57, 63, 0.94);
+  color: #eef9f4;
+  cursor: pointer;
+}
+
+.skeleton-row .skeleton-unit {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--slot-side, 1) * var(--slot-distance, min(250px, 27vw)));
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+.skeleton-unit[data-slot="-1"],
+.skeleton-unit[data-slot="-2"] {
+  --slot-side: -1;
+}
+
+.skeleton-unit[data-slot="-2"],
+.skeleton-unit[data-slot="2"] {
+  --slot-distance: min(490px, 41vw);
+}
+
+.skeleton-row .skeleton-unit.is-defeated {
+  pointer-events: none;
+}
+
+.skeleton-row .skeleton-unit.is-fading {
+  animation: skeleton-defeat-fade 1050ms ease-out forwards;
+}
+
+@keyframes skeleton-defeat-fade {
+  0%, 65% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.skeleton-row .skeleton-unit.is-dragging {
+  outline: 3px solid rgba(133, 216, 180, 0.9);
+  transform: translate(-50%, -6px);
+  cursor: grabbing;
+}
+
+.skeleton-unit.is-used {
+  opacity: 0.48;
+}
+
+.skeleton-row .skeleton-unit.is-targetable {
+  outline: 1px solid rgba(133, 216, 180, 0.75);
+  opacity: 1;
+}
+
+.skeleton-row .skeleton-unit.is-targetable:hover,
+.skeleton-row .skeleton-unit.is-drag-over {
+  outline: 3px solid rgba(133, 216, 180, 0.9);
+}
+
+.skeleton-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 8px 7px rgba(0, 0, 0, 0.42));
+  pointer-events: none;
+  user-select: none;
+}
+
+.skeleton-art.is-hit {
+  animation: skeleton-hit 260ms ease-out;
+}
+
+@keyframes skeleton-hit {
+  from, to { transform: translateX(0); }
+  18% { transform: translateX(-8px); }
+  36% { transform: translateX(6px); }
+  56% { transform: translateX(-4px); }
+  78% { transform: translateX(2px); }
+}
+
+.skeleton-unit strong,
+.skeleton-unit small {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  transform: translateX(-50%);
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.9);
+}
+
+.skeleton-unit strong {
+  bottom: 12px;
+}
+
+.skeleton-unit small {
+  bottom: 0;
+  white-space: nowrap;
+}
+
+.skeleton-replacement {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  bottom: 86px;
+  width: min(400px, calc(100vw - 24px));
+  transform: translateX(-50%);
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(20, 28, 31, 0.96);
+  color: #fff;
+  display: grid;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.skeleton-replacement-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .hero-chibi-stage {
   position: absolute;
   z-index: 38;
@@ -872,6 +1044,10 @@ button:focus-visible {
   height: clamp(246px, 33dvh, 336px);
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+.battle-screen[data-character-id="necromancer"] .hero-chibi-stage {
+  width: min(clamp(192px, 16.5vw, 276px), 46vw);
 }
 
 .hero-chibi {
@@ -1877,6 +2053,20 @@ button:focus-visible {
   stroke-dasharray: 34 22;
 }
 
+.skeleton-aiming-arrow .aiming-arrow-line {
+  stroke: #84d0b0;
+  filter: drop-shadow(0 3px 5px rgba(53, 111, 88, 0.55));
+}
+
+.skeleton-aiming-arrow .aiming-target-ring,
+.skeleton-aiming-arrow .aiming-target-sight {
+  stroke: #b8edda;
+}
+
+.skeleton-aiming-arrow .aiming-target-dot {
+  fill: #b8edda;
+}
+
 .aiming-target-ring {
   fill: none;
   stroke: #d8dde6;
@@ -1933,6 +2123,10 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .skeleton-art.is-hit {
+    animation-duration: 1ms;
+  }
+
   .enemy-art-crop.is-hit,
   .spell-impact,
   .spell-ring,
@@ -2198,14 +2392,18 @@ button:focus-visible {
     transform: translateX(-50%) scale(0.7);
   }
 
+  .skeleton-row {
+    bottom: clamp(180px, 21dvh, 214px);
+  }
+
   .hand-row {
     bottom: -8px;
     transform: translateX(-50%) scale(0.6);
   }
 
-  .action-stack {
+  .battle-screen .action-stack {
     right: 7px;
-    bottom: 22px;
+    bottom: min(110px, 16dvh);
     transform: scale(0.72);
   }
 }

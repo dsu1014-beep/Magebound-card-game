@@ -1,8 +1,8 @@
-import { CARDS, REWARD_POOL, STARTER_DECK } from '../data';
+import { CARDS, CHARACTERS, REWARD_POOL, resolveCharacterId } from '../data';
+import type { CharacterId } from '../types';
 
 export const CAMPAIGN_STORAGE_KEY = 'cardgame.generalCampaign.v2';
 export const CAMPAIGN_HEAL_AMOUNT = 5;
-export const PLAYER_MAX_HP = 64;
 
 export const GENERAL_STAGES = [
   { encounterId: 'general-1', label: '第 1 關', name: '林徑前哨' },
@@ -14,16 +14,18 @@ export const GENERAL_STAGES = [
 
 export interface CampaignProgress {
   version: 2;
+  characterId: CharacterId;
   stageIndex: number;
   playerHp: number;
   deckCardIds: string[];
 }
 
-export const createCampaignProgress = (): CampaignProgress => ({
+export const createCampaignProgress = (characterId: CharacterId = 'arcane-mage'): CampaignProgress => ({
   version: 2,
+  characterId,
   stageIndex: 0,
-  playerHp: PLAYER_MAX_HP,
-  deckCardIds: [...STARTER_DECK],
+  playerHp: CHARACTERS[characterId].maxHp,
+  deckCardIds: [...CHARACTERS[characterId].starterDeck],
 });
 
 export const isFinalCampaignStage = (progress: CampaignProgress) =>
@@ -34,9 +36,9 @@ export const advanceCampaign = (
   remainingHp: number,
   rewardCardId: string,
 ): CampaignProgress => ({
-  version: 2,
+  ...progress,
   stageIndex: Math.min(progress.stageIndex + 1, GENERAL_STAGES.length - 1),
-  playerHp: Math.min(PLAYER_MAX_HP, Math.max(0, remainingHp) + CAMPAIGN_HEAL_AMOUNT),
+  playerHp: Math.min(CHARACTERS[progress.characterId].maxHp, Math.max(0, remainingHp) + CAMPAIGN_HEAL_AMOUNT),
   deckCardIds: [...progress.deckCardIds, rewardCardId],
 });
 
@@ -70,10 +72,13 @@ export const createRewardChoices = (
   return choices;
 };
 
-const isCampaignProgress = (value: unknown): value is CampaignProgress => {
+type StoredCampaignProgress = Omit<CampaignProgress, 'characterId'> & { characterId?: unknown };
+
+const isStoredCampaignProgress = (value: unknown): value is StoredCampaignProgress => {
   if (!value || typeof value !== 'object') return false;
 
-  const progress = value as Partial<CampaignProgress>;
+  const progress = value as Partial<StoredCampaignProgress>;
+  const maxHp = CHARACTERS[resolveCharacterId(progress.characterId)].maxHp;
   return (
     progress.version === 2
     && Number.isInteger(progress.stageIndex)
@@ -83,7 +88,7 @@ const isCampaignProgress = (value: unknown): value is CampaignProgress => {
     && Number.isFinite(progress.playerHp)
     && typeof progress.playerHp === 'number'
     && progress.playerHp > 0
-    && progress.playerHp <= PLAYER_MAX_HP
+    && progress.playerHp <= maxHp
     && Array.isArray(progress.deckCardIds)
     && progress.deckCardIds.length > 0
     && progress.deckCardIds.every((cardId) => typeof cardId === 'string' && cardId in CARDS)
@@ -95,7 +100,9 @@ export const parseCampaignProgress = (raw: string | null): CampaignProgress | nu
 
   try {
     const value: unknown = JSON.parse(raw);
-    return isCampaignProgress(value) ? value : null;
+    return isStoredCampaignProgress(value)
+      ? { ...value, characterId: resolveCharacterId(value.characterId) }
+      : null;
   } catch {
     return null;
   }

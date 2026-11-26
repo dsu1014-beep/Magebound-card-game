@@ -16,6 +16,8 @@ export type SoundSlot =
   | 'spellLightning'
   | 'spellStone'
   | 'spellArcane'
+  | 'shadowAttack'
+  | 'shadowArise'
   | 'playerHit'
   | 'enemyDefeat'
   | 'playerDefeat';
@@ -26,6 +28,8 @@ export const SOUND_SOURCES: Record<SoundSlot, string | null> = {
   spellLightning: '/sfx/spell-lightning.ogg',
   spellStone: '/sfx/spell-earth.ogg',
   spellArcane: '/sfx/spell-arcane.ogg',
+  shadowAttack: '/sfx/shadow-attack.ogg',
+  shadowArise: '/sfx/shadow-arise.ogg',
   playerHit: null,
   enemyDefeat: null,
   playerDefeat: null,
@@ -49,9 +53,15 @@ export const effectHasEnemyPresentation = (effect: CardEffect): boolean => {
     case 'damageIfPreviousFrost':
     case 'damagePerElement':
     case 'polymorph':
+    case 'stripBlock':
+    case 'damageWithSkeletons':
+    case 'damageAllEnemies':
+    case 'sealAttack':
+    case 'skeletonMarch':
       return true;
     case 'block':
     case 'draw':
+    case 'drawFromDeck':
     case 'mana':
     case 'selfDamage':
     case 'focus':
@@ -64,6 +74,17 @@ export const effectHasEnemyPresentation = (effect: CardEffect): boolean => {
     case 'resonanceRefund':
     case 'clearElementMarks':
     case 'exhaustSelf':
+    case 'summonSkeleton':
+    case 'summonSkeletonPair':
+    case 'skeletonDamageBonus':
+    case 'healOnKill':
+    case 'sacrificeSkeleton':
+    case 'healSkeleton':
+    case 'extendSkeleton':
+    case 'blockPerSkeleton':
+    case 'guardWithSkeleton':
+    case 'summonSkeletonIfAlone':
+    case 'skeletonContract':
       return false;
     default:
       return assertNever(effect);
@@ -83,12 +104,23 @@ export const getCardSoundSlot = (
   ? override
   : SOUND_SLOT_BY_ELEMENT[element];
 
+let activeShadowSound: HTMLAudioElement | null = null;
+
+export const stopShadowSound = () => {
+  activeShadowSound?.pause();
+  activeShadowSound = null;
+};
+
 export const playSound = (slot: SoundSlot, volume = 0.72) => {
   const source = SOUND_SOURCES[slot];
   if (!source || typeof Audio === 'undefined') return;
 
   const audio = new Audio(source);
   audio.volume = volume;
+  if (slot === 'shadowAttack' || slot === 'shadowArise') {
+    stopShadowSound();
+    activeShadowSound = audio;
+  }
   void audio.play().catch(() => undefined);
 };
 

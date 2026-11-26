@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS cards (
   name TEXT NOT NULL,
   cost INTEGER NOT NULL CHECK (cost >= 0),
   kind TEXT NOT NULL CHECK (kind IN ('attack', 'skill', 'power')),
-  target TEXT NOT NULL CHECK (target IN ('enemy', 'allEnemies', 'self')),
+  target TEXT NOT NULL CHECK (target IN ('enemy', 'allEnemies', 'self', 'skeleton')),
   element TEXT NOT NULL DEFAULT 'arcane' CHECK (
     element IN ('fire', 'frost', 'lightning', 'earth', 'arcane')
   ),
@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS cards (
       'spellFrost',
       'spellLightning',
       'spellStone',
-      'spellArcane'
+      'spellArcane',
+      'shadowAttack',
+      'shadowArise'
     )
   ),
   description TEXT NOT NULL,
@@ -31,6 +33,7 @@ CREATE TABLE IF NOT EXISTS card_effects (
       'damage',
       'block',
       'draw',
+      'drawFromDeck',
       'mana',
       'selfDamage',
       'focus',
@@ -45,7 +48,23 @@ CREATE TABLE IF NOT EXISTS card_effects (
       'resonanceRefund',
       'clearElementMarks',
       'polymorph',
-      'exhaustSelf'
+      'exhaustSelf',
+      'summonSkeleton',
+      'summonSkeletonPair',
+      'skeletonDamageBonus',
+      'stripBlock',
+      'damageWithSkeletons',
+      'healOnKill',
+      'sacrificeSkeleton',
+      'damageAllEnemies',
+      'healSkeleton',
+      'extendSkeleton',
+      'blockPerSkeleton',
+      'guardWithSkeleton',
+      'summonSkeletonIfAlone',
+      'sealAttack',
+      'skeletonContract',
+      'skeletonMarch'
     )
   ),
   amount INTEGER NOT NULL,
@@ -82,7 +101,17 @@ CREATE TABLE IF NOT EXISTS starter_deck (
   card_id TEXT NOT NULL REFERENCES cards(id)
 );
 
+CREATE TABLE IF NOT EXISTS necromancer_starter_deck (
+  position INTEGER PRIMARY KEY CHECK (position >= 0),
+  card_id TEXT NOT NULL REFERENCES cards(id)
+);
+
 CREATE TABLE IF NOT EXISTS reward_pool (
+  card_id TEXT PRIMARY KEY REFERENCES cards(id),
+  weight INTEGER NOT NULL DEFAULT 1 CHECK (weight > 0)
+);
+
+CREATE TABLE IF NOT EXISTS necromancer_reward_pool (
   card_id TEXT PRIMARY KEY REFERENCES cards(id),
   weight INTEGER NOT NULL DEFAULT 1 CHECK (weight > 0)
 );

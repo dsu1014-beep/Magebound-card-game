@@ -7,7 +7,7 @@ describe('card artwork', () => {
   it('每張卡牌都有獨立且存在的圖片', () => {
     const imagePaths = Object.values(CARDS).map((card) => card.image);
 
-    expect(imagePaths).toHaveLength(19);
+    expect(imagePaths).toHaveLength(38);
     expect(new Set(imagePaths).size).toBe(imagePaths.length);
     expect(imagePaths.every((imagePath) => imagePath.startsWith('/card-art/'))).toBe(true);
     expect(

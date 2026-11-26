@@ -12,7 +12,7 @@ import {
   parseCampaignProgress,
   saveCampaignProgress,
 } from './campaign';
-import { REWARD_POOL } from '../data';
+import { CHARACTERS, NECROMANCER_STARTER_DECK, REWARD_POOL } from '../data';
 
 describe('一般模式進度', () => {
   it('建立第一關與起始牌組', () => {
@@ -38,6 +38,26 @@ describe('一般模式進度', () => {
   it('治療不超過生命上限', () => {
     const next = advanceCampaign(createCampaignProgress(), 62, 'C_001');
     expect(next.playerHp).toBe(64);
+  });
+
+  it('死靈法師進度會保留角色、獎勵牌與 60 點生命上限', () => {
+    const progress = createCampaignProgress('necromancer');
+    const next = advanceCampaign(progress, 57, 'C_020');
+
+    expect(progress.deckCardIds).toEqual(NECROMANCER_STARTER_DECK);
+    expect(next).toMatchObject({ characterId: 'necromancer', stageIndex: 1, playerHp: 60 });
+    expect(next.deckCardIds).toEqual([...NECROMANCER_STARTER_DECK, 'C_020']);
+    expect(parseCampaignProgress(JSON.stringify(next))).toEqual(next);
+  });
+
+  it('死靈法師獎勵從十九張專屬卡等機率抽三張', () => {
+    const pool = CHARACTERS.necromancer.rewardPool;
+    expect(pool.map(({ cardId }) => cardId)).toEqual(
+      Array.from({ length: 19 }, (_, index) => `C_0${20 + index}`),
+    );
+    expect(pool.every(({ weight }) => weight === 1)).toBe(true);
+    expect(createRewardChoices(() => 0, pool)).toEqual(['C_020', 'C_021', 'C_022']);
+    expect(createRewardChoices(() => 0.99, pool)).toEqual(['C_038', 'C_037', 'C_036']);
   });
 
   it('第四關勝利後會推進第五關 BOSS', () => {
@@ -84,6 +104,14 @@ describe('一般模式進度', () => {
     expect(parseCampaignProgress('{"version":2,"stageIndex":9}')).toBeNull();
     expect(parseCampaignProgress(JSON.stringify({ ...progress, version: 1 }))).toBeNull();
     expect(parseCampaignProgress('not-json')).toBeNull();
+  });
+
+  it('舊存檔和無效角色欄位會回退到秘法使', () => {
+    const legacy = { version: 2, stageIndex: 2, playerHp: 63, deckCardIds: ['C_001', 'C_004'] };
+    const migrated = { ...legacy, characterId: 'arcane-mage' };
+
+    expect(parseCampaignProgress(JSON.stringify(legacy))).toEqual(migrated);
+    expect(parseCampaignProgress(JSON.stringify({ ...legacy, characterId: 'unknown' }))).toEqual(migrated);
   });
 
   it('可以儲存、讀取並清除一般模式進度', () => {

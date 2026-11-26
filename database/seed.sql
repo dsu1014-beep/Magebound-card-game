@@ -17,7 +17,26 @@ INSERT INTO cards (id, name, cost, kind, target, element, description, image) VA
   ('C_016', '延遲施法', 1, 'skill', 'self', 'arcane', '封存另一張手牌；下回合返回手牌，效果提升 50%（一次）。', '/card-art/C_016-delayed-casting-v1.webp'),
   ('C_017', '奧術保險', 0, 'skill', 'self', 'arcane', '消耗所有剩餘法力，每點獲得 5 點護盾。消耗。', '/card-art/C_017-arcane-insurance-v1.webp'),
   ('C_018', '三相坍縮', 3, 'attack', 'enemy', 'arcane', '造成 8 點傷害；本場戰鬥每點亮一種元素，再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。', '/card-art/C_018-tri-collapse-v1.webp'),
-  ('C_019', '變形術', 2, 'skill', 'enemy', 'arcane', '將一名敵人變成綿羊，跳過它下一個回合。', '/card-art/C_019-polymorph-v1.webp')
+  ('C_019', '變形術', 2, 'skill', 'enemy', 'arcane', '將一名敵人變成綿羊，跳過它下一個回合。', '/card-art/C_019-polymorph-v1.webp'),
+  ('C_020', '喚起骸骨', 1, 'skill', 'self', 'arcane', '召喚 1 隻骷髏士兵，存續 3 回合。', '/card-art/C_020-raise-skeleton-v2.webp'),
+  ('C_021', '集骨陣', 2, 'skill', 'self', 'arcane', '召喚 2 隻骷髏士兵；場上有空位時最多召喚至上限。', '/card-art/C_021-bone-cohort-v2.webp'),
+  ('C_022', '亡靈打擊', 1, 'attack', 'enemy', 'arcane', '對單一敵人造成 6 點傷害。', '/card-art/C_022-undying-strike-v2.webp'),
+  ('C_023', '枯萎觸碰', 2, 'attack', 'enemy', 'arcane', '對單一敵人造成 12 點傷害。', '/card-art/C_023-withering-touch-v2.webp'),
+  ('C_024', '骸骨護盾', 1, 'skill', 'self', 'arcane', '獲得 7 點護盾。', '/card-art/C_024-bone-shield-v2.webp'),
+  ('C_025', '衰敗氣息', 1, 'attack', 'enemy', 'arcane', '對單一敵人造成 5 點傷害；抽牌堆有牌時，抽 1 張。', '/card-art/C_025-fading-breath-v2.webp'),
+  ('C_026', '亡者共鳴', 1, 'power', 'self', 'arcane', '場上骷髏本回合攻擊傷害 +2。', '/card-art/C_026-undead-resonance-v2.webp'),
+  ('C_027', '裂骨矛', 1, 'attack', 'enemy', 'arcane', '先移除目標最多 4 點護盾，再對它造成 5 點傷害。', '/card-art/C_027-bone-spear-v1.webp'),
+  ('C_028', '骨雨', 2, 'attack', 'allEnemies', 'arcane', '對所有敵人造成 4 點傷害。每有 1 隻存活骷髏，傷害再 +1。', '/card-art/C_028-bone-rain-v1.webp'),
+  ('C_029', '靈魂收割', 2, 'attack', 'enemy', 'arcane', '對單一敵人造成 9 點傷害。若擊殺目標，回復 4 點生命。', '/card-art/C_029-soul-harvest-v1.webp'),
+  ('C_030', '屍爆術', 1, 'skill', 'skeleton', 'arcane', '犧牲 1 隻骷髏，對所有敵人造成 6 點傷害。', '/card-art/C_030-corpse-explosion-v1.webp'),
+  ('C_031', '骸骨修補', 1, 'skill', 'skeleton', 'arcane', '指定 1 隻骷髏，回復 4 點生命，並延長 1 回合存續時間，最多剩 3 回合。', '/card-art/C_031-bone-mending-v1.webp'),
+  ('C_032', '骨甲壁壘', 2, 'skill', 'self', 'arcane', '獲得 5 點護盾。每有 1 隻存活骷髏，再獲得 2 點護盾。', '/card-art/C_032-bone-bulwark-v1.webp'),
+  ('C_033', '骨衛號令', 1, 'skill', 'skeleton', 'arcane', '指定 1 隻骷髏。下個敵方回合的第一次攻擊優先以它為目標。', '/card-art/C_033-boneguard-command-v1.webp'),
+  ('C_034', '荒墓呼喚', 1, 'skill', 'self', 'arcane', '場上沒有骷髏時才能打出。召喚 1 隻骷髏，並抽 1 張牌。', '/card-art/C_034-grave-call-v1.webp'),
+  ('C_035', '靈魂交易', 0, 'skill', 'skeleton', 'arcane', '犧牲 1 隻骷髏，獲得 1 點法力並抽 1 張牌。消耗。', '/card-art/C_025-fading-breath-v1.webp'),
+  ('C_036', '墓穴封印', 2, 'skill', 'enemy', 'arcane', '指定 1 名敵人，使它下一次攻擊的傷害減少 6，最低為 0。同一目標只保留一個封印。', '/card-art/C_036-crypt-seal-v1.webp'),
+  ('C_037', '守墓契約', 2, 'power', 'self', 'arcane', '本場戰鬥中，每回合召喚的第一隻骷髏，最大生命與當前生命各 +2。同名效果只生效一次。', '/card-art/C_037-gravekeeper-pact-v1.webp'),
+  ('C_038', '亡骨行軍', 3, 'skill', 'enemy', 'arcane', '所有尚未攻擊的骷髏依序攻擊同一名敵人，每隻傷害 +4，並用掉各自的攻擊次數。', '/card-art/C_038-bone-march-v1.webp')
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name,
   cost = excluded.cost,
@@ -27,6 +46,10 @@ ON CONFLICT(id) DO UPDATE SET
   description = excluded.description,
   image = excluded.image,
   is_enabled = 1;
+
+UPDATE cards
+SET sound_slot = CASE kind WHEN 'attack' THEN 'shadowAttack' ELSE 'shadowArise' END
+WHERE id BETWEEN 'C_020' AND 'C_038';
 
 INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALUES
   ('C_001', 0, 'damage', 6),
@@ -58,7 +81,36 @@ INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALU
   ('C_018', 1, 'damagePerElement', 8),
   ('C_018', 2, 'resonanceRefund', 1),
   ('C_018', 3, 'clearElementMarks', 0),
-  ('C_019', 0, 'polymorph', 1);
+  ('C_019', 0, 'polymorph', 1),
+  ('C_020', 0, 'summonSkeleton', 1),
+  ('C_021', 0, 'summonSkeletonPair', 2),
+  ('C_022', 0, 'damage', 6),
+  ('C_023', 0, 'damage', 12),
+  ('C_024', 0, 'block', 7),
+  ('C_025', 0, 'damage', 5),
+  ('C_025', 1, 'drawFromDeck', 1),
+  ('C_026', 0, 'skeletonDamageBonus', 2),
+  ('C_027', 0, 'stripBlock', 4),
+  ('C_027', 1, 'damage', 5),
+  ('C_028', 0, 'damageWithSkeletons', 4),
+  ('C_029', 0, 'damage', 9),
+  ('C_029', 1, 'healOnKill', 4),
+  ('C_030', 0, 'sacrificeSkeleton', 1),
+  ('C_030', 1, 'damageAllEnemies', 6),
+  ('C_031', 0, 'healSkeleton', 4),
+  ('C_031', 1, 'extendSkeleton', 1),
+  ('C_032', 0, 'block', 5),
+  ('C_032', 1, 'blockPerSkeleton', 2),
+  ('C_033', 0, 'guardWithSkeleton', 1),
+  ('C_034', 0, 'summonSkeletonIfAlone', 1),
+  ('C_034', 1, 'draw', 1),
+  ('C_035', 0, 'sacrificeSkeleton', 1),
+  ('C_035', 1, 'mana', 1),
+  ('C_035', 2, 'draw', 1),
+  ('C_035', 3, 'exhaustSelf', 0),
+  ('C_036', 0, 'sealAttack', 6),
+  ('C_037', 0, 'skeletonContract', 2),
+  ('C_038', 0, 'skeletonMarch', 4);
 
 INSERT INTO monsters (id, name, max_hp, default_image, death_image) VALUES
   ('SLIME', '訓練史萊姆', 42, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
@@ -122,6 +174,20 @@ INSERT INTO starter_deck (position, card_id) VALUES
   (8, 'C_012'),
   (9, 'C_013');
 
+DELETE FROM necromancer_starter_deck;
+
+INSERT INTO necromancer_starter_deck (position, card_id) VALUES
+  (0, 'C_020'),
+  (1, 'C_020'),
+  (2, 'C_021'),
+  (3, 'C_022'),
+  (4, 'C_022'),
+  (5, 'C_023'),
+  (6, 'C_024'),
+  (7, 'C_024'),
+  (8, 'C_025'),
+  (9, 'C_026');
+
 DELETE FROM reward_pool;
 
 INSERT INTO reward_pool (card_id, weight) VALUES
@@ -137,6 +203,29 @@ INSERT INTO reward_pool (card_id, weight) VALUES
   ('C_017', 1),
   ('C_018', 1),
   ('C_019', 1);
+
+DELETE FROM necromancer_reward_pool;
+
+INSERT INTO necromancer_reward_pool (card_id, weight) VALUES
+  ('C_020', 1),
+  ('C_021', 1),
+  ('C_022', 1),
+  ('C_023', 1),
+  ('C_024', 1),
+  ('C_025', 1),
+  ('C_026', 1),
+  ('C_027', 1),
+  ('C_028', 1),
+  ('C_029', 1),
+  ('C_030', 1),
+  ('C_031', 1),
+  ('C_032', 1),
+  ('C_033', 1),
+  ('C_034', 1),
+  ('C_035', 1),
+  ('C_036', 1),
+  ('C_037', 1),
+  ('C_038', 1);
 
 INSERT OR IGNORE INTO encounters (id, name, subtitle) VALUES
   ('training', '訓練戰', '先把手感找回來'),

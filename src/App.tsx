@@ -5,6 +5,7 @@ import {
   useReducer,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
@@ -31,7 +32,14 @@ import {
   parseStoredMusicEnabled,
   saveMusicEnabled,
 } from './audio';
-import { CARDS } from './data';
+import { CARDS, CHARACTERS } from './data';
+import {
+  NECROMANCER_CARD_VISUALS,
+  NecromancerEffect,
+  preloadNecromancerGif,
+  type NecromancerCuePosition,
+  type NecromancerVisual,
+} from './effects/necromancer-visuals';
 import {
   CAMPAIGN_HEAL_AMOUNT,
   GENERAL_STAGES,
@@ -46,34 +54,45 @@ import {
 } from './game/campaign';
 import {
   getCardVisual,
+  getCardSoundSlot,
   getSpellGif,
   effectHasEnemyPresentation,
   playCardSound,
   playSound,
+  stopShadowSound,
+  type SoundSlot,
   type SpellVisual,
 } from './game/presentation';
 import {
+  canPlayCard,
   cardNeedsHandTarget,
   gameReducer,
   getCardCost,
+  getEnemyIntent,
+  getReadySkeletons,
   initialGameState,
 } from './game/reducer';
-import type { CardElement, CardInstance, EnemyState, Intent } from './types';
+import type { CardElement, CharacterId, CardInstance, DefeatedSkeletonState, EnemyState, Intent } from './types';
 
 const HERO_IMAGE = '/hero-v4.webp';
 const HERO_CHIBI_IMAGE = '/hero-chibi-v2.webp';
 const HERO_CHIBI_DEFEATED_IMAGE = '/hero-chibi-defeated-v1.webp';
+const NECROMANCER_PORTRAIT_IMAGE = '/necromancer-portrait-v1.png';
+const NECROMANCER_BATTLE_IMAGE = '/necromancer-battle-v1.png';
+const NECROMANCER_DEFEATED_IMAGE = '/necromancer-defeated-v1.png';
+const SKELETON_IMAGE = '/skeleton-necromancer-v1.png';
+const SKELETON_DEFEATED_IMAGE = '/skeleton-necromancer-defeated-v1.png';
 const MANA_ICON_IMAGE = '/mana-crystal-v1.webp';
 const BATTLEGROUND_IMAGE = '/battleground-v2.webp';
 const BATTLE_MUSIC_SOURCE = '/battlemusic.ogg';
 const MENU_MUSIC_SOURCE = '/menu-bgm.ogg';
 const CARD_RESOLUTION_LOCK_MS = 520;
 const ENEMY_IMPACT_LOCK_MS = 1120;
-const ENEMY_TURN_LOCK_MS = 520;
+const ATTACK_LUNGE_MS = 260;
+const ATTACK_RETURN_MS = 230;
 
 type BattleMode = 'training' | 'campaign';
 type MenuView = 'main' | 'character';
-type CharacterId = 'arcane-mage';
 
 const ELEMENT_META = {
   fire: { label: '火焰', icon: Flame },
@@ -94,6 +113,18 @@ const ratio = (value: number, max: number) => `${Math.max(0, Math.min(100, (valu
 
 interface AimingState {
   cardUid: string;
+  pointerDownX: number;
+  pointerDownY: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+}
+
+interface SkeletonAimingState {
+  skeletonUid: string;
+  source: HTMLButtonElement;
+  pointerId: number;
   startX: number;
   startY: number;
   x: number;
@@ -102,10 +133,64 @@ interface AimingState {
 
 interface EnemyImpact {
   key: number;
-  type: SpellVisual;
+  type: SpellVisual | null;
 }
 
-const aimingGeometry = (aiming: AimingState) => {
+const artCenter = (image: HTMLImageElement) => {
+  const rect = image.getBoundingClientRect();
+  const aspectRatio = image.naturalWidth > 0 ? image.naturalHeight / image.naturalWidth : 1;
+  const fittedHeight = Math.min(rect.height, rect.width * aspectRatio);
+  const bottomAligned = image.matches('.skeleton-art, .hero-chibi');
+  return {
+    x: rect.left + rect.width / 2,
+    y: bottomAligned ? rect.bottom - fittedHeight / 2 : rect.top + rect.height / 2,
+  };
+};
+
+const playAttackLunge = (
+  source: HTMLImageElement | null | undefined,
+  target: HTMLImageElement | null | undefined,
+  onImpact: () => void,
+  onFinished: () => void,
+) => {
+  const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!source || !target || typeof source.animate !== 'function' || reduceMotion) {
+    onImpact();
+    onFinished();
+    return;
+  }
+
+  const origin = artCenter(source);
+  const destination = artCenter(target);
+  const resting = { translate: '0px 0px' };
+  const contact = { translate: `${destination.x - origin.x}px ${destination.y - origin.y}px` };
+
+  source.classList.add('is-lunging');
+  let motion = source.animate([resting, contact], { duration: ATTACK_LUNGE_MS, easing: 'ease-in', fill: 'forwards' });
+  const stop = () => {
+    motion.onfinish = null;
+    motion.cancel();
+    source.classList.remove('is-lunging');
+  };
+  motion.onfinish = () => {
+    const outward = motion;
+    motion = source.animate([contact, resting], { duration: ATTACK_RETURN_MS, easing: 'ease-out', fill: 'backwards' });
+    outward.cancel();
+    motion.onfinish = () => {
+      stop();
+      onFinished();
+    };
+    onImpact();
+  };
+  return stop;
+};
+
+const aimingGeometry = (aiming: {
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+}) => {
   const dx = aiming.x - aiming.startX;
   const dy = aiming.y - aiming.startY;
   const distance = Math.max(Math.hypot(dx, dy), 1);
@@ -488,6 +573,7 @@ function CharacterMenu({
   onToggleMusic: () => void;
   onToggleFullscreen: () => void;
 }) {
+  const campaignCharacterId = mode === 'campaign' ? savedCampaign?.characterId : undefined;
   const destination = mode === 'training'
     ? '訓練戰'
     : savedCampaign
@@ -522,6 +608,7 @@ function CharacterMenu({
             className={`menu-char-card is-available ${selectedCharacterId === 'arcane-mage' ? 'is-selected' : ''}`}
             type="button"
             aria-pressed={selectedCharacterId === 'arcane-mage'}
+            disabled={campaignCharacterId === 'necromancer'}
             aria-label="秘法使，元素施法者，靈活運用火焰、冰霜與奧術，攻守平衡。"
             onClick={() => onSelectCharacter('arcane-mage')}
           >
@@ -538,8 +625,29 @@ function CharacterMenu({
               已選擇
             </span>
           </button>
+          <button
+            className={`menu-char-card is-available ${selectedCharacterId === 'necromancer' ? 'is-selected' : ''}`}
+            type="button"
+            aria-pressed={selectedCharacterId === 'necromancer'}
+            disabled={campaignCharacterId === 'arcane-mage'}
+            aria-label="死靈法師，召喚骷髏士兵並使用亡靈術法。"
+            onClick={() => onSelectCharacter('necromancer')}
+          >
+            <span className="menu-char-art">
+              <img src={NECROMANCER_PORTRAIT_IMAGE} alt="" />
+            </span>
+            <span className="menu-char-copy">
+              <small>亡靈召喚者</small>
+              <strong>死靈法師</strong>
+              <span>召喚骷髏士兵，搭配亡靈術法與替換屍爆。</span>
+            </span>
+            <span className="menu-char-selected">
+              <Check size={16} />
+              已選擇
+            </span>
+          </button>
 
-          {[1, 2].map((slot) => (
+          {[1].map((slot) => (
             <div className="menu-char-card is-locked" key={slot} aria-label="尚未開放的角色欄位">
               <Lock size={30} />
               <strong>角色擴充位</strong>
@@ -550,14 +658,14 @@ function CharacterMenu({
 
         <footer className="menu-char-footer">
           <div>
-            <img src={HERO_CHIBI_IMAGE} alt="" />
+            <img src={selectedCharacterId === 'necromancer' ? NECROMANCER_BATTLE_IMAGE : HERO_CHIBI_IMAGE} alt="" />
             <span>
               <small>目前角色</small>
-              <strong>秘法使</strong>
+              <strong>{selectedCharacterId === 'necromancer' ? '死靈法師' : '秘法使'}</strong>
             </span>
           </div>
           <button className="menu-char-confirm" type="button" onClick={onConfirm}>
-            使用秘法使開始
+            使用{selectedCharacterId === 'necromancer' ? '死靈法師' : '秘法使'}開始
           </button>
         </footer>
       </section>
@@ -579,7 +687,8 @@ export function EnemyCard({
   onTarget: () => void;
 }) {
   const artCropRef = useRef<HTMLDivElement | null>(null);
-  const intent = intentLabel(enemy.intent);
+  const intent = intentLabel(getEnemyIntent(enemy));
+  const sealed = (enemy.attackReduction ?? 0) > 0;
   const polymorphed = enemy.polymorphTurns > 0;
   const visibleIntent = polymorphed
     ? { icon: Sparkles, text: '變形中，跳過下一個回合', amount: null, className: 'polymorphed' }
@@ -591,7 +700,7 @@ export function EnemyCard({
     : polymorphed
       ? '/polymorph-sheep-v1.webp'
       : enemy.image;
-  const spellGif = impact ? getSpellGif(impact.type) : null;
+  const spellGif = impact?.type ? getSpellGif(impact.type) : null;
 
   useEffect(() => {
     const crop = artCropRef.current;
@@ -619,7 +728,7 @@ export function EnemyCard({
       aria-disabled={defeated || !selectable}
       aria-label={defeated
         ? `${enemy.name}，已陣亡`
-        : `${polymorphed ? `綿羊，原本是${enemy.name}` : enemy.name}，生命 ${enemy.hp}/${enemy.maxHp}，${visibleIntent.text}${enemy.block > 0 ? `，護盾 ${enemy.block}` : ''}`}
+        : `${polymorphed ? `綿羊，原本是${enemy.name}` : enemy.name}，生命 ${enemy.hp}/${enemy.maxHp}，${visibleIntent.text}${enemy.block > 0 ? `，護盾 ${enemy.block}` : ''}${sealed ? '，墓穴封印' : ''}`}
       onClick={() => {
         if (!defeated && selectable) onTarget();
       }}
@@ -628,6 +737,7 @@ export function EnemyCard({
       <div className={`intent-pill ${visibleIntent.className}`}>
         <IntentIcon size={16} />
         {visibleIntent.amount !== null && <span>{visibleIntent.amount}</span>}
+        {sealed && <span>封印</span>}
       </div>
 
       <div ref={artCropRef} className="enemy-art-crop">
@@ -637,7 +747,7 @@ export function EnemyCard({
           alt={defeated ? `${enemy.name}陣亡` : polymorphed ? `${enemy.name}變成的綿羊` : enemy.name}
           draggable={false}
         />
-        {impact && (
+        {impact?.type && (
           <span key={impact.key} className="enemy-impact-layer" aria-hidden="true">
             {spellGif ? (
               <img className="spell-impact-gif" src={spellGif} alt="" draggable={false} />
@@ -663,6 +773,35 @@ export function EnemyCard({
 
       <div className="enemy-name">{polymorphed ? `綿羊（${enemy.name}）` : enemy.name}</div>
     </button>
+  );
+}
+
+function DefeatedSkeleton({ skeleton, onFinish }: {
+  skeleton: DefeatedSkeletonState;
+  onFinish: () => void;
+}) {
+  const [showHit, setShowHit] = useState(skeleton.cause === 'attack');
+
+  return (
+    <div
+      className={`skeleton-unit is-defeated ${showHit ? '' : 'is-fading'}`}
+      data-slot={skeleton.slot}
+      onAnimationEnd={(event) => {
+        if (event.target === event.currentTarget) onFinish();
+      }}
+    >
+      {showHit ? (
+        <img
+          className="skeleton-art is-hit"
+          src={SKELETON_IMAGE}
+          alt=""
+          draggable={false}
+          onAnimationEnd={() => setShowHit(false)}
+        />
+      ) : (
+        <img className="skeleton-art" src={SKELETON_DEFEATED_IMAGE} alt="骷髏士兵戰敗" draggable={false} />
+      )}
+    </div>
   );
 }
 
@@ -705,7 +844,7 @@ function HandCard({
   index,
   count,
   selected,
-  affordable,
+  playable,
   handTargetable,
   onPlay,
   onAimStart,
@@ -715,9 +854,9 @@ function HandCard({
   index: number;
   count: number;
   selected: boolean;
-  affordable: boolean;
+  playable: boolean;
   handTargetable: boolean;
-  onPlay: () => void;
+  onPlay: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onAimStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
 }) {
   const def = CARDS[card.cardId];
@@ -739,7 +878,7 @@ function HandCard({
     <button
       className={`hand-card-slot ${selected ? 'is-selected' : ''} ${handTargetable ? 'is-hand-target' : ''} ${enhanced ? 'is-enhanced' : ''}`}
       style={fanStyle}
-      disabled={!affordable && !handTargetable}
+      disabled={!playable && !handTargetable}
       aria-label={`${def.name}，${elementLabel}屬性${enhanced ? '，效果已提升 50%' : ''}，費用 ${cost}，${def.text}`}
       onClick={onPlay}
       draggable={false}
@@ -768,17 +907,19 @@ function HandCard({
 function RewardPanel({
   cardIds,
   hpBeforeHealing,
+  maxHp,
   onChoose,
 }: {
   cardIds: string[];
   hpBeforeHealing: number;
+  maxHp: number;
   onChoose: (cardId: string) => void;
 }) {
   return (
     <div className="result-overlay">
       <section className="result-panel reward-panel" role="status" aria-live="assertive">
         <h2>選擇獎勵</h2>
-        <p>生命恢復 {Math.min(CAMPAIGN_HEAL_AMOUNT, 64 - hpBeforeHealing)} 點</p>
+        <p>生命恢復 {Math.min(CAMPAIGN_HEAL_AMOUNT, maxHp - hpBeforeHealing)} 點</p>
         <div className="reward-card-grid">
           {cardIds.map((cardId) => {
             const card = CARDS[cardId];
@@ -832,19 +973,30 @@ export default function App() {
   const transitionInProgressRef = useRef(false);
   const transitionTimersRef = useRef<number[]>([]);
   const [enemyImpacts, setEnemyImpacts] = useState<Record<string, EnemyImpact>>({});
+  const [necromancerCues, setNecromancerCues] = useState<NecromancerCuePosition[]>([]);
   const impactNonceRef = useRef(0);
   const impactTimersRef = useRef<number[]>([]);
+  const previousSkeletonUidsRef = useRef(new Set<string>());
+  const summonCueRef = useRef<{ visual: NecromancerVisual; sound: SoundSlot } | null>(null);
+  const soulHarvestTargetRef = useRef<string | null>(null);
   const [playerHit, setPlayerHit] = useState({ active: false, key: 0 });
   const playerHitTimerRef = useRef<number | null>(null);
   const previousEnemyHpRef = useRef<Record<string, number>>({});
+  const previousPlayerHpRef = useRef({ encounterId: state.encounterId, hp: state.player.hp });
   const previousPhaseRef = useRef(state.phase);
   const [showBattleResult, setShowBattleResult] = useState(false);
   const previousBlockRef = useRef(state.player.block);
+  const customShieldPendingRef = useRef(false);
   const [shieldFlash, setShieldFlash] = useState({ active: false, key: 0 });
   const [aiming, setAiming] = useState<AimingState | null>(null);
   const aimingRef = useRef<AimingState | null>(null);
   const [dragOverEnemyUid, setDragOverEnemyUid] = useState<string | null>(null);
+  const [dragOverSkeletonUid, setDragOverSkeletonUid] = useState<string | null>(null);
   const [dragOverBattlefield, setDragOverBattlefield] = useState(false);
+  const [skeletonAiming, setSkeletonAiming] = useState<SkeletonAimingState | null>(null);
+  const skeletonAimingRef = useRef<SkeletonAimingState | null>(null);
+  const cancelSkeletonLungeRef = useRef<(() => void) | null>(null);
+  const attackSequenceInProgressRef = useRef(false);
   const [interactionLocked, setInteractionLocked] = useState(false);
   const interactionLockedRef = useRef(false);
   const interactionLockTimerRef = useRef<number | null>(null);
@@ -862,16 +1014,23 @@ export default function App() {
   const campaignStage = campaignProgress ? GENERAL_STAGES[campaignProgress.stageIndex] : null;
   const campaignWon = battleMode === 'campaign' && state.phase === 'won' && campaignProgress !== null;
   const finalCampaignWin = campaignWon && isFinalCampaignStage(campaignProgress);
+  const attackingEnemyUid = state.pendingEnemyAttack?.enemyUid;
+  const defendingSkeletonUid = state.pendingEnemyAttack?.skeletonUid;
+  const marchingSkeletonUid = state.pendingSkeletonMarch?.skeletonUids[0];
+  const marchEnemyUid = state.pendingSkeletonMarch?.enemyUid;
+
+  const updateInteractionLock = (locked: boolean) => {
+    interactionLockedRef.current = locked;
+    setInteractionLocked(locked);
+  };
 
   const lockInteractionsFor = (duration: number) => {
-    interactionLockedRef.current = true;
-    setInteractionLocked(true);
+    updateInteractionLock(true);
     if (interactionLockTimerRef.current !== null) {
       window.clearTimeout(interactionLockTimerRef.current);
     }
     interactionLockTimerRef.current = window.setTimeout(() => {
-      interactionLockedRef.current = false;
-      setInteractionLocked(false);
+      updateInteractionLock(false);
       interactionLockTimerRef.current = null;
     }, duration);
   };
@@ -906,30 +1065,12 @@ export default function App() {
     }, 450);
   };
 
-  const triggerCardPresentation = (cardUid: string, requestedEnemyUids: string[] = []) => {
-    const card = state.hand.find((item) => item.uid === cardUid);
-    if (!card) return;
-
-    const def = CARDS[card.cardId];
-    if (state.player.mana < getCardCost(state, card)) return;
-
-    const hasEnemyPresentation = def.effects.some(effectHasEnemyPresentation);
-    lockInteractionsFor(hasEnemyPresentation ? ENEMY_IMPACT_LOCK_MS : CARD_RESOLUTION_LOCK_MS);
-    playCardSound(def.element, def.soundSlot);
-    if (def.effects.some((effect) => effect.type === 'selfDamage')) {
-      triggerPlayerHit();
-    }
-
-    if (!hasEnemyPresentation) return;
-
-    const enemyUids = def.target === 'allEnemies'
-      ? state.enemies.filter((enemy) => enemy.hp > 0).map((enemy) => enemy.uid)
-      : requestedEnemyUids.filter((uid) => state.enemies.some((enemy) => enemy.uid === uid && enemy.hp > 0));
+  const showEnemyImpact = (enemyUids: string[], type: SpellVisual | null, duration: number) => {
     if (enemyUids.length === 0) return;
 
     const key = impactNonceRef.current + 1;
     impactNonceRef.current = key;
-    const impact = { key, type: getCardVisual(def.element) };
+    const impact = { key, type };
     setEnemyImpacts((current) => {
       const next = { ...current };
       enemyUids.forEach((enemyUid) => {
@@ -946,7 +1087,75 @@ export default function App() {
         });
         return next;
       });
-    }, 1120));
+    }, duration));
+  };
+
+  const showNecromancerCue = (visual: NecromancerVisual, selectors: readonly string[]) => {
+    const screen = battleScreenRef.current;
+    if (!screen || selectors.length === 0) return;
+    const field = screen.getBoundingClientRect();
+    if (field.width === 0 || field.height === 0) return;
+
+    const cues = selectors.flatMap((selector) => {
+      const image = screen.querySelector<HTMLImageElement>(selector);
+      if (!image) return [];
+      const { x, y } = artCenter(image);
+      return [{
+        id: ++impactNonceRef.current,
+        visual,
+        x: (x - field.left) / field.width * 100,
+        y: (y - field.top) / field.height * 100,
+      }];
+    });
+    if (cues.length > 0) setNecromancerCues((current) => [...current, ...cues]);
+  };
+
+  const triggerCardPresentation = (cardUid: string, requestedEnemyUids: string[] = [], skeletonUid?: string) => {
+    const card = state.hand.find((item) => item.uid === cardUid);
+    if (!card || !canPlayCard(state, card)) return false;
+
+    const def = CARDS[card.cardId];
+    const hasEnemyPresentation = def.effects.some(effectHasEnemyPresentation);
+    const hitsAllEnemies = def.target === 'allEnemies' || def.effects.some((effect) => effect.type === 'damageAllEnemies');
+    const enemyUids = hitsAllEnemies
+      ? state.enemies.filter((enemy) => enemy.hp > 0).map((enemy) => enemy.uid)
+      : requestedEnemyUids.filter((uid) => state.enemies.some((enemy) => enemy.uid === uid && enemy.hp > 0));
+    const animateMarch = def.id === 'C_038' && enemyUids.length > 0 && getReadySkeletons(state).length > 0;
+    const necromancerVisual = NECROMANCER_CARD_VISUALS[def.id];
+    if (!necromancerVisual?.summon) {
+      playCardSound(def.element, def.soundSlot);
+    }
+    if (animateMarch) {
+      preloadNecromancerGif('bone-march');
+      attackSequenceInProgressRef.current = true;
+      updateInteractionLock(true);
+      return true;
+    }
+
+    lockInteractionsFor(hasEnemyPresentation ? ENEMY_IMPACT_LOCK_MS : CARD_RESOLUTION_LOCK_MS);
+    if (necromancerVisual) {
+      if (necromancerVisual.summon) {
+        summonCueRef.current = {
+          visual: necromancerVisual.summon,
+          sound: getCardSoundSlot(def.element, def.soundSlot),
+        };
+      }
+      if (necromancerVisual.shield) customShieldPendingRef.current = true;
+      const targets = {
+        enemies: enemyUids.map((uid) => `[data-enemy-id="${uid}"] .enemy-art`),
+        skeleton: skeletonUid ? [`[data-skeleton-id="${skeletonUid}"] .skeleton-art`] : [],
+        skeletons: state.skeletons.length > 0
+          ? state.skeletons.map(({ uid }) => `[data-skeleton-id="${uid}"] .skeleton-art`)
+          : ['.hero-chibi'],
+        hero: ['.hero-chibi'],
+      };
+      necromancerVisual.cues?.forEach(({ visual, target }) => showNecromancerCue(visual, targets[target]));
+      if (necromancerVisual.recoil) showEnemyImpact(enemyUids, null, ENEMY_IMPACT_LOCK_MS);
+      if (def.id === 'C_029') soulHarvestTargetRef.current = enemyUids[0] ?? null;
+    } else if (hasEnemyPresentation) {
+      showEnemyImpact(enemyUids, getCardVisual(def.element), ENEMY_IMPACT_LOCK_MS);
+    }
+    return false;
   };
 
   useEffect(() => () => {
@@ -962,18 +1171,90 @@ export default function App() {
 
   useEffect(() => {
     setEnemyImpacts({});
+    setNecromancerCues([]);
+    previousSkeletonUidsRef.current = new Set();
+    summonCueRef.current = null;
+    customShieldPendingRef.current = false;
+    soulHarvestTargetRef.current = null;
     previousEnemyHpRef.current = Object.fromEntries(state.enemies.map((enemy) => [enemy.uid, enemy.hp]));
+    return () => {
+      stopShadowSound();
+      if (!cancelSkeletonLungeRef.current) return;
+      cancelSkeletonLungeRef.current();
+      cancelSkeletonLungeRef.current = null;
+      updateInteractionLock(false);
+    };
   }, [state.encounterId]);
 
   useEffect(() => {
+    const previous = previousSkeletonUidsRef.current;
+    const newSkeletonSelectors = state.skeletons.filter(({ uid }) => !previous.has(uid))
+      .map(({ uid }) => `[data-skeleton-id="${uid}"] .skeleton-art`);
+    previousSkeletonUidsRef.current = new Set(state.skeletons.map(({ uid }) => uid));
+    if (newSkeletonSelectors.length > 0) {
+      playSound(summonCueRef.current?.sound ?? 'shadowArise');
+      showNecromancerCue(summonCueRef.current?.visual ?? 'raise-skeleton', newSkeletonSelectors);
+      summonCueRef.current = null;
+    }
+  }, [state.skeletons, state.encounterId]);
+
+  useEffect(() => {
+    const screen = battleScreenRef.current;
+    if (marchingSkeletonUid && marchEnemyUid) {
+      const targetSelector = `[data-enemy-id="${marchEnemyUid}"] .enemy-art`;
+      return playAttackLunge(
+        screen?.querySelector<HTMLImageElement>(`[data-skeleton-id="${marchingSkeletonUid}"] .skeleton-art`),
+        screen?.querySelector<HTMLImageElement>(targetSelector),
+        () => {
+          showNecromancerCue('bone-march', [targetSelector]);
+          showEnemyImpact([marchEnemyUid], null, CARD_RESOLUTION_LOCK_MS);
+          dispatch({ type: 'skeletonMarchLanded', skeletonUid: marchingSkeletonUid, enemyUid: marchEnemyUid });
+        },
+        () => dispatch({ type: 'finishSkeletonMarchStrike', skeletonUid: marchingSkeletonUid, enemyUid: marchEnemyUid }),
+      );
+    }
+    if (!attackingEnemyUid) {
+      if (attackSequenceInProgressRef.current) {
+        attackSequenceInProgressRef.current = false;
+        updateInteractionLock(false);
+      }
+      return;
+    }
+
+    const source = screen?.querySelector<HTMLImageElement>(`[data-enemy-id="${attackingEnemyUid}"] .enemy-art`);
+    const targetSelector = defendingSkeletonUid
+      ? `[data-skeleton-id="${defendingSkeletonUid}"] .skeleton-art`
+      : '.hero-chibi';
+    const target = screen?.querySelector<HTMLImageElement>(targetSelector);
+    const turn = state.turn;
+    return playAttackLunge(
+      source,
+      target,
+      () => dispatch({ type: 'enemyAttackLanded', enemyUid: attackingEnemyUid, turn }),
+      () => dispatch({ type: 'finishEnemyAttack', enemyUid: attackingEnemyUid, turn }),
+    );
+  }, [attackingEnemyUid, defendingSkeletonUid, marchingSkeletonUid, marchEnemyUid, state.encounterId, state.turn]);
+
+  useEffect(() => {
     const previousHp = previousEnemyHpRef.current;
+    const soulHarvestTarget = soulHarvestTargetRef.current;
+    soulHarvestTargetRef.current = null;
     state.enemies.forEach((enemy) => {
       if ((previousHp[enemy.uid] ?? enemy.hp) > 0 && enemy.hp === 0) {
         playSound('enemyDefeat');
+        if (enemy.uid === soulHarvestTarget) showNecromancerCue('bone-mending', ['.hero-chibi']);
       }
     });
     previousEnemyHpRef.current = Object.fromEntries(state.enemies.map((enemy) => [enemy.uid, enemy.hp]));
   }, [state.enemies]);
+
+  useEffect(() => {
+    const previous = previousPlayerHpRef.current;
+    if (state.encounterId !== null && state.encounterId === previous.encounterId && state.player.hp < previous.hp) {
+      triggerPlayerHit();
+    }
+    previousPlayerHpRef.current = { encounterId: state.encounterId, hp: state.player.hp };
+  }, [state.encounterId, state.player.hp]);
 
   useEffect(() => {
     if (state.phase === 'lost' && previousPhaseRef.current !== 'lost') {
@@ -994,18 +1275,20 @@ export default function App() {
 
   useEffect(() => {
     if (campaignWon && !finalCampaignWin && rewardChoices.length === 0) {
-      setRewardChoices(createRewardChoices());
+      setRewardChoices(createRewardChoices(Math.random, CHARACTERS[state.characterId].rewardPool));
     }
 
     if ((battleMode === 'campaign' && state.phase === 'lost') || finalCampaignWin) {
       clearCampaignProgress();
     }
-  }, [battleMode, campaignWon, finalCampaignWin, rewardChoices.length, state.phase]);
+  }, [battleMode, campaignWon, finalCampaignWin, rewardChoices.length, state.characterId, state.phase]);
 
   useEffect(() => {
     const gainedBlock = state.player.block > previousBlockRef.current;
     previousBlockRef.current = state.player.block;
-    if (!gainedBlock) {
+    const hasShieldCue = customShieldPendingRef.current;
+    customShieldPendingRef.current = false;
+    if (!gainedBlock || hasShieldCue) {
       setShieldFlash((current) => current.active ? { ...current, active: false } : current);
       return;
     }
@@ -1017,6 +1300,76 @@ export default function App() {
 
     return () => window.clearTimeout(timer);
   }, [state.player.block]);
+
+  useEffect(() => {
+    const clearSkeletonAiming = () => {
+      if (!skeletonAimingRef.current) return;
+      skeletonAimingRef.current = null;
+      setSkeletonAiming(null);
+      setDragOverEnemyUid(null);
+    };
+
+    clearSkeletonAiming();
+    if (state.phase !== 'playing' || state.characterId !== 'necromancer') return;
+
+    const enemyAtPoint = (x: number, y: number) => {
+      const element = document
+        .elementsFromPoint(x, y)
+        .find((item) => item instanceof HTMLElement && item.closest('[data-enemy-id]'));
+      const enemy = element instanceof HTMLElement
+        ? element.closest<HTMLElement>('[data-enemy-id]')
+        : null;
+      return enemy && !enemy.classList.contains('is-defeated') ? enemy : null;
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const current = skeletonAimingRef.current;
+      if (!current || current.pointerId !== event.pointerId || interactionLockedRef.current) return;
+      setDragOverEnemyUid(enemyAtPoint(event.clientX, event.clientY)?.dataset.enemyId ?? null);
+      const next = { ...current, x: event.clientX, y: event.clientY };
+      skeletonAimingRef.current = next;
+      setSkeletonAiming(next);
+    };
+
+    const handlePointerUp = (event: PointerEvent) => {
+      const current = skeletonAimingRef.current;
+      if (!current || current.pointerId !== event.pointerId) return;
+      const enemy = enemyAtPoint(event.clientX, event.clientY);
+      const enemyUid = enemy?.dataset.enemyId;
+      clearSkeletonAiming();
+      if (enemy && enemyUid && !interactionLockedRef.current) {
+        updateInteractionLock(true);
+        cancelSkeletonLungeRef.current = playAttackLunge(
+          current.source.querySelector<HTMLImageElement>('.skeleton-art'),
+          enemy.querySelector<HTMLImageElement>('.enemy-art'),
+          () => {
+            dispatch({ type: 'attackWithSkeleton', skeletonUid: current.skeletonUid, enemyUid });
+            playSound('shadowAttack');
+            showEnemyImpact([enemyUid], null, CARD_RESOLUTION_LOCK_MS);
+          },
+          () => {
+            cancelSkeletonLungeRef.current = null;
+            updateInteractionLock(false);
+          },
+        ) ?? null;
+      }
+    };
+
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (skeletonAimingRef.current?.pointerId === event.pointerId) clearSkeletonAiming();
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('lostpointercapture', handlePointerCancel);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('lostpointercapture', handlePointerCancel);
+    };
+  }, [state.characterId, state.encounterId, state.phase, state.turn]);
 
   useEffect(() => {
     const battlefieldContainsPoint = (x: number, y: number) => {
@@ -1031,26 +1384,24 @@ export default function App() {
         && y <= handRect.top;
     };
 
-    const enemyAtPoint = (x: number, y: number) => {
-      const enemyElement = document
-        .elementsFromPoint(x, y)
-        .find((element) => element instanceof HTMLElement && element.closest('[data-enemy-id]'));
-
-      const enemy = enemyElement instanceof HTMLElement ? enemyElement.closest<HTMLElement>('[data-enemy-id]') : null;
-      return enemy?.classList.contains('is-defeated') ? null : enemy;
-    };
+    const targetAtPoint = (x: number, y: number, selector: string) => document.elementsFromPoint(x, y)
+      .map((element) => element.closest<HTMLElement>(selector))
+      .find((element) => element !== null);
 
     const handlePointerMove = (event: PointerEvent) => {
       const current = aimingRef.current;
       if (!current || interactionLockedRef.current) return;
 
-      const targetEnemy = enemyAtPoint(event.clientX, event.clientY);
       const currentCard = state.hand.find((card) => card.uid === current.cardUid);
       const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
       const needsEnemy = currentDef?.target === 'enemy';
-      setDragOverEnemyUid(needsEnemy ? targetEnemy?.dataset.enemyId ?? null : null);
+      const needsSkeleton = currentDef?.target === 'skeleton';
+      const enemy = needsEnemy ? targetAtPoint(event.clientX, event.clientY, '[data-enemy-id]:not(.is-defeated)') : null;
+      const skeleton = needsSkeleton ? targetAtPoint(event.clientX, event.clientY, '[data-skeleton-id]') : null;
+      setDragOverEnemyUid(enemy?.dataset.enemyId ?? null);
+      setDragOverSkeletonUid(skeleton?.dataset.skeletonId ?? null);
       setDragOverBattlefield(
-        Boolean(currentDef && !needsEnemy && !cardNeedsHandTarget(currentDef)
+        Boolean(currentDef && !needsEnemy && !needsSkeleton && !cardNeedsHandTarget(currentDef)
           && battlefieldContainsPoint(event.clientX, event.clientY)),
       );
       const next = { ...current, x: event.clientX, y: event.clientY };
@@ -1069,19 +1420,25 @@ export default function App() {
         cancelAiming();
         return;
       }
-      const targetEnemy = enemyAtPoint(event.clientX, event.clientY);
       const currentCard = state.hand.find((card) => card.uid === current.cardUid);
       const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
+      let keepSelection = false;
 
-      if (currentDef?.target === 'enemy' && targetEnemy?.dataset.enemyId) {
-        triggerCardPresentation(current.cardUid, [targetEnemy.dataset.enemyId]);
-        dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid: targetEnemy.dataset.enemyId });
-      } else if (
-        currentDef
-        && currentDef.target !== 'enemy'
-        && !cardNeedsHandTarget(currentDef)
-        && battlefieldContainsPoint(event.clientX, event.clientY)
-      ) {
+      if (currentDef?.target === 'enemy') {
+        const enemyUid = targetAtPoint(event.clientX, event.clientY, '[data-enemy-id]:not(.is-defeated)')?.dataset.enemyId;
+        if (enemyUid) {
+          const animateMarch = triggerCardPresentation(current.cardUid, [enemyUid]);
+          dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid, animateMarch });
+        }
+      } else if (currentDef?.target === 'skeleton') {
+        const skeletonUid = targetAtPoint(event.clientX, event.clientY, '[data-skeleton-id]')?.dataset.skeletonId;
+        if (skeletonUid) {
+          triggerCardPresentation(current.cardUid, [], skeletonUid);
+          dispatch({ type: 'playCardOnSkeleton', cardUid: current.cardUid, skeletonUid });
+        } else {
+          keepSelection = Math.hypot(event.clientX - current.pointerDownX, event.clientY - current.pointerDownY) < 8;
+        }
+      } else if (currentDef && !cardNeedsHandTarget(currentDef) && battlefieldContainsPoint(event.clientX, event.clientY)) {
         triggerCardPresentation(current.cardUid);
         dispatch({ type: 'playCard', cardUid: current.cardUid });
       }
@@ -1089,14 +1446,16 @@ export default function App() {
       aimingRef.current = null;
       setAiming(null);
       setDragOverEnemyUid(null);
+      setDragOverSkeletonUid(null);
       setDragOverBattlefield(false);
-      dispatch({ type: 'cancelSelection' });
+      if (!keepSelection) dispatch({ type: 'cancelSelection' });
     };
 
     const cancelAiming = () => {
       aimingRef.current = null;
       setAiming(null);
       setDragOverEnemyUid(null);
+      setDragOverSkeletonUid(null);
       setDragOverBattlefield(false);
       dispatch({ type: 'cancelSelection' });
     };
@@ -1109,7 +1468,7 @@ export default function App() {
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', cancelAiming);
     };
-  }, [state.enemies, state.hand, state.player.mana]);
+  }, [state.enemies, state.hand, state.phase, state.player.mana, state.skeletons]);
 
   if (state.phase === 'menu') {
     const openCharacterMenu = (mode: BattleMode) => {
@@ -1130,12 +1489,12 @@ export default function App() {
           setMenuView('main');
           setPendingBattleMode(null);
           setRewardChoices([]);
-          dispatch({ type: 'start', encounterId: 'training' });
+          dispatch({ type: 'start', encounterId: 'training', characterId: selectedCharacterId });
         });
         return;
       }
 
-      const progress = campaignProgress ?? createCampaignProgress();
+      const progress = campaignProgress ?? createCampaignProgress(selectedCharacterId);
       const stage = GENERAL_STAGES[progress.stageIndex];
       runScreenTransition(() => {
         saveCampaignProgress(progress);
@@ -1149,6 +1508,7 @@ export default function App() {
           encounterId: stage.encounterId,
           playerHp: progress.playerHp,
           deckCardIds: progress.deckCardIds,
+          characterId: progress.characterId,
         });
       });
     };
@@ -1158,8 +1518,10 @@ export default function App() {
         {menuView === 'character' && pendingBattleMode ? (
           <CharacterMenu
             mode={pendingBattleMode}
-            savedCampaign={campaignProgress}
-            selectedCharacterId={selectedCharacterId}
+            savedCampaign={pendingBattleMode === 'campaign' ? campaignProgress : null}
+            selectedCharacterId={pendingBattleMode === 'campaign' && campaignProgress
+              ? campaignProgress.characterId
+              : selectedCharacterId}
             musicOn={musicOn}
             isFullscreen={isFullscreen}
             onSelectCharacter={setSelectedCharacterId}
@@ -1193,8 +1555,11 @@ export default function App() {
 
   const battleEnded = state.phase === 'won' || state.phase === 'lost';
   const targetMode = (selectedDef?.target ?? aimingDef?.target) === 'enemy';
+  const skeletonTargetMode = selectedDef?.target === 'skeleton';
   const handTargetMode = selectedDef ? cardNeedsHandTarget(selectedDef) : false;
   const aimingShape = aiming ? aimingGeometry(aiming) : null;
+  const skeletonAimingShape = skeletonAiming ? aimingGeometry(skeletonAiming) : null;
+  const skeletonsBySlot = [...state.skeletons].sort((left, right) => left.slot - right.slot);
 
   return (
     <main
@@ -1202,10 +1567,22 @@ export default function App() {
       className={`battle-screen ${dragOverBattlefield ? 'is-battlefield-drop-ready' : ''}`}
       data-aiming-card={aimingDef?.id ?? ''}
       data-aiming-target={aimingDef?.target ?? ''}
+      data-character-id={state.characterId}
       data-interaction-locked={interactionLocked ? 'true' : 'false'}
       aria-busy={interactionLocked}
     >
       <img className="battle-bg" src={BATTLEGROUND_IMAGE} alt="" />
+      {necromancerCues.length > 0 && (
+        <div className="necromancer-effect-layer">
+          {necromancerCues.map((cue) => (
+            <NecromancerEffect
+              key={cue.id}
+              cue={cue}
+              onFinish={() => setNecromancerCues((current) => current.filter(({ id }) => id !== cue.id))}
+            />
+          ))}
+        </div>
+      )}
 
       <header ref={topBarRef} className="top-bar">
         {battleMode === 'campaign' && campaignStage && (
@@ -1266,20 +1643,100 @@ export default function App() {
             selectable={targetMode}
             dragOver={dragOverEnemyUid === enemy.uid}
             onTarget={() => {
-              if (state.selectedCardUid) {
-                triggerCardPresentation(state.selectedCardUid, [enemy.uid]);
-              }
-              dispatch({ type: 'playSelectedOnEnemy', enemyUid: enemy.uid });
+              if (interactionLockedRef.current || !state.selectedCardUid) return;
+              const animateMarch = triggerCardPresentation(state.selectedCardUid, [enemy.uid]);
+              dispatch({ type: 'playCardOnEnemy', cardUid: state.selectedCardUid, enemyUid: enemy.uid, animateMarch });
             }}
           />
         ))}
       </section>
 
+      {state.characterId === 'necromancer' && (
+        <section className="skeleton-row" aria-label="骷髏士兵">
+          <link rel="preload" as="image" href={SKELETON_DEFEATED_IMAGE} />
+          {skeletonsBySlot.map((skeleton) => (
+            <button
+              key={skeleton.uid}
+              type="button"
+              data-skeleton-id={skeleton.uid}
+              data-slot={skeleton.slot}
+              className={`skeleton-unit ${skeletonAiming?.skeletonUid === skeleton.uid ? 'is-dragging' : ''} ${skeleton.hasAttacked ? 'is-used' : ''} ${skeletonTargetMode ? 'is-targetable' : ''} ${dragOverSkeletonUid === skeleton.uid ? 'is-drag-over' : ''}`}
+              aria-label={`骷髏士兵，生命 ${skeleton.hp}/${skeleton.maxHp}，存續 ${skeleton.remainingTurns} 回合，${skeleton.hasAttacked ? '本回合已攻擊' : '可拖曳攻擊敵人'}${state.skeletonGuardUid === skeleton.uid ? '，護衛' : ''}`}
+              disabled={battleEnded || skeleton.hp <= 0 || (skeleton.hasAttacked && !skeletonTargetMode)}
+              onClick={() => {
+                if (!skeletonTargetMode || !state.selectedCardUid || interactionLockedRef.current) return;
+                triggerCardPresentation(state.selectedCardUid, [], skeleton.uid);
+                dispatch({ type: 'playSelectedOnSkeleton', skeletonUid: skeleton.uid });
+              }}
+              onPointerDown={(event) => {
+                if (skeletonTargetMode) return;
+                if (battleEnded || interactionLockedRef.current || aimingRef.current || skeletonAimingRef.current) return;
+                if (!event.isPrimary || event.button !== 0 || skeleton.hasAttacked) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+                const current = {
+                  skeletonUid: skeleton.uid,
+                  source: event.currentTarget,
+                  pointerId: event.pointerId,
+                  startX: event.clientX,
+                  startY: event.clientY,
+                  x: event.clientX,
+                  y: event.clientY,
+                };
+                skeletonAimingRef.current = current;
+                setSkeletonAiming(current);
+              }}
+            >
+              <img
+                key={skeleton.hitCount ?? 0}
+                className={skeleton.hitCount ? 'skeleton-art is-hit' : 'skeleton-art'}
+                src={SKELETON_IMAGE}
+                alt=""
+                draggable={false}
+              />
+              <strong>{skeleton.hp}/{skeleton.maxHp}</strong>
+              <small>{skeleton.remainingTurns}回合{state.skeletonGuardUid === skeleton.uid ? ' · 護衛' : ''}</small>
+            </button>
+          ))}
+          {state.defeatedSkeletons.map((skeleton) => (
+            <DefeatedSkeleton
+              key={skeleton.uid}
+              skeleton={skeleton}
+              onFinish={() => dispatch({ type: 'clearSkeletonDefeat', skeletonUid: skeleton.uid })}
+            />
+          ))}
+          {state.pendingSummonReplacementCardUid && (
+            <div className="skeleton-replacement" role="dialog" aria-label="選擇要替換的骷髏">
+              <strong>召喚已滿，選擇替換骷髏</strong>
+              <div className="skeleton-replacement-options">
+                {skeletonsBySlot.map((skeleton, index) => (
+                  <button
+                    key={skeleton.uid}
+                    type="button"
+                    className="skeleton-replace-button"
+                    onClick={() => dispatch({ type: 'confirmSkeletonReplacement', skeletonUid: skeleton.uid })}
+                  >
+                    替換骷髏 {index + 1}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => {
+                summonCueRef.current = null;
+                dispatch({ type: 'cancelSkeletonReplacement' });
+              }}>取消</button>
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="player-hud" aria-label="玩家操作區">
         <div className="hero-row">
           <div className="hero-orb">
             <div className="hero-portrait">
-              <img src={HERO_IMAGE} alt="主角" />
+              <img
+                src={state.characterId === 'necromancer' ? NECROMANCER_PORTRAIT_IMAGE : HERO_IMAGE}
+                alt={state.characterId === 'necromancer' ? '死靈法師' : '主角'}
+              />
             </div>
             <div className="hero-health-bar">
               <Meter
@@ -1322,17 +1779,22 @@ export default function App() {
           {state.phase === 'lost' ? (
             <img
               className="hero-chibi is-defeated"
-              src={HERO_CHIBI_DEFEATED_IMAGE}
-              alt="陣亡的秘法使"
+              src={state.characterId === 'necromancer' ? NECROMANCER_DEFEATED_IMAGE : HERO_CHIBI_DEFEATED_IMAGE}
+              alt={state.characterId === 'necromancer' ? '陣亡的死靈法師' : '陣亡的秘法使'}
             />
           ) : (
             <span
               className="hero-idle-layer"
               role="img"
-              aria-label="戰場上待機中的秘法使"
+              aria-label={state.characterId === 'necromancer' ? '戰場上待機中的死靈法師' : '戰場上待機中的秘法使'}
             >
               <span className="hero-idle-orb-glow" aria-hidden="true" />
-              <img className="hero-chibi" src={HERO_CHIBI_IMAGE} alt="" draggable={false} />
+              <img
+                className="hero-chibi"
+                src={state.characterId === 'necromancer' ? NECROMANCER_BATTLE_IMAGE : HERO_CHIBI_IMAGE}
+                alt=""
+                draggable={false}
+              />
             </span>
           )}
           {state.phase !== 'lost' && shieldFlash.active && (
@@ -1346,7 +1808,7 @@ export default function App() {
               <strong>{state.player.block}</strong>
             </span>
           )}
-          {(state.player.focus > 0 || state.player.prismaticEcho > 0) && (
+          {(state.player.focus > 0 || state.player.prismaticEcho > 0 || Boolean(state.player.skeletonContractBonus)) && (
             <div className="hero-buff-row" aria-label="持續增益">
               {state.player.focus > 0 && (
                 <span className="hero-buff focus" aria-label={`魔力引導，攻擊傷害增加 ${state.player.focus}`}>
@@ -1360,13 +1822,19 @@ export default function App() {
                   稜鏡回聲 +{state.player.prismaticEcho}
                 </span>
               )}
+              {Boolean(state.player.skeletonContractBonus) && (
+                <span className="hero-buff echo">
+                  <img src={CARDS.C_037.image} alt="" />
+                  守墓契約
+                </span>
+              )}
             </div>
           )}
         </div>
 
-        {handTargetMode && (
+        {(handTargetMode || skeletonTargetMode) && (
           <div className="hand-target-hint" role="status">
-            選擇另一張手牌
+            {handTargetMode ? '選擇另一張手牌' : '選擇一隻骷髏'}
           </div>
         )}
 
@@ -1386,9 +1854,9 @@ export default function App() {
                 index={index}
                 count={state.hand.length}
                 selected={state.selectedCardUid === card.uid}
-                affordable={state.player.mana >= cost && !battleEnded && !interactionLocked}
+                playable={canPlayCard(state, card) && !interactionLocked}
                 handTargetable={handTargetable}
-                onPlay={() => {
+                onPlay={(event) => {
                   if (interactionLockedRef.current) return;
                   if (handTargetable) {
                     if (state.selectedCardUid) {
@@ -1398,12 +1866,12 @@ export default function App() {
                     return;
                   }
 
-                  if (cardNeedsHandTarget(def)) {
+                  if (cardNeedsHandTarget(def) || (def.target === 'skeleton' && event.detail === 0)) {
                     dispatch({ type: 'selectCard', cardUid: card.uid });
                   }
                 }}
                 onAimStart={(event) => {
-                  if (interactionLockedRef.current) return;
+                  if (interactionLockedRef.current || skeletonAimingRef.current) return;
                   if (!event.isPrimary || event.button !== 0) {
                     return;
                   }
@@ -1423,6 +1891,8 @@ export default function App() {
                   const startY = rect.top + 4;
                   const next = {
                     cardUid: card.uid,
+                    pointerDownX: event.clientX,
+                    pointerDownY: event.clientY,
                     startX,
                     startY,
                     x: event.clientX,
@@ -1445,15 +1915,9 @@ export default function App() {
             disabled={battleEnded || interactionLocked}
             onClick={() => {
               if (interactionLockedRef.current) return;
-              lockInteractionsFor(ENEMY_TURN_LOCK_MS);
-              if (state.enemies.some(
-                (enemy) => enemy.hp > 0
-                  && enemy.polymorphTurns === 0
-                  && enemy.intent.type === 'attack'
-              )) {
-                triggerPlayerHit();
-              }
-              dispatch({ type: 'endTurn' });
+              attackSequenceInProgressRef.current = true;
+              updateInteractionLock(true);
+              dispatch({ type: 'beginEnemyTurn' });
             }}
           >
             結束回合
@@ -1465,6 +1929,7 @@ export default function App() {
         <RewardPanel
           cardIds={rewardChoices}
           hpBeforeHealing={state.player.hp}
+          maxHp={state.player.maxHp}
           onChoose={(cardId) => {
             if (!campaignProgress) return;
             const nextProgress = advanceCampaign(campaignProgress, state.player.hp, cardId);
@@ -1478,6 +1943,7 @@ export default function App() {
                 encounterId: nextStage.encounterId,
                 playerHp: nextProgress.playerHp,
                 deckCardIds: nextProgress.deckCardIds,
+                characterId: nextProgress.characterId,
               });
             });
           }}
@@ -1553,6 +2019,43 @@ export default function App() {
             y2={aimingShape.targetY + aimingShape.targetRadius * 1.45}
           />
           <circle className="aiming-target-dot" cx={aimingShape.targetX} cy={aimingShape.targetY} r={aimingShape.targetRadius * 0.14} />
+        </svg>
+      )}
+
+      {skeletonAimingShape && (
+        <svg className="aiming-arrow skeleton-aiming-arrow" aria-hidden="true">
+          <path className="aiming-arrow-line" d={skeletonAimingShape.path} />
+          <circle className="aiming-target-ring aiming-target-outer" cx={skeletonAimingShape.targetX} cy={skeletonAimingShape.targetY} r={skeletonAimingShape.targetRadius} />
+          <circle className="aiming-target-ring aiming-target-inner" cx={skeletonAimingShape.targetX} cy={skeletonAimingShape.targetY} r={skeletonAimingShape.targetRadius * 0.48} />
+          <line
+            className="aiming-target-sight"
+            x1={skeletonAimingShape.targetX - skeletonAimingShape.targetRadius * 1.45}
+            y1={skeletonAimingShape.targetY}
+            x2={skeletonAimingShape.targetX - skeletonAimingShape.targetRadius * 0.78}
+            y2={skeletonAimingShape.targetY}
+          />
+          <line
+            className="aiming-target-sight"
+            x1={skeletonAimingShape.targetX + skeletonAimingShape.targetRadius * 0.78}
+            y1={skeletonAimingShape.targetY}
+            x2={skeletonAimingShape.targetX + skeletonAimingShape.targetRadius * 1.45}
+            y2={skeletonAimingShape.targetY}
+          />
+          <line
+            className="aiming-target-sight"
+            x1={skeletonAimingShape.targetX}
+            y1={skeletonAimingShape.targetY - skeletonAimingShape.targetRadius * 1.45}
+            x2={skeletonAimingShape.targetX}
+            y2={skeletonAimingShape.targetY - skeletonAimingShape.targetRadius * 0.78}
+          />
+          <line
+            className="aiming-target-sight"
+            x1={skeletonAimingShape.targetX}
+            y1={skeletonAimingShape.targetY + skeletonAimingShape.targetRadius * 0.78}
+            x2={skeletonAimingShape.targetX}
+            y2={skeletonAimingShape.targetY + skeletonAimingShape.targetRadius * 1.45}
+          />
+          <circle className="aiming-target-dot" cx={skeletonAimingShape.targetX} cy={skeletonAimingShape.targetY} r={skeletonAimingShape.targetRadius * 0.14} />
         </svg>
       )}
 
