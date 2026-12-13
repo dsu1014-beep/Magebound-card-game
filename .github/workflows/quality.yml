@@ -1,50 +1,64 @@
+# 自動檢查程式品質、建置結果與瀏覽器流程。
 name: Quality
 
+# 推送到 main、release/ 開頭的分支，或建立及更新 PR 時執行。
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
+# 限制流程使用的臨時通行證，只允許讀取儲存庫內容。
 permissions:
   contents: read
 
+# 同一個分支或 PR 有新檢查時，取消尚未完成的舊檢查。
 concurrency:
   group: quality-${{ github.ref }}
   cancel-in-progress: true
 
+# 在 Ubuntu 環境執行檢查，整個工作最多執行 20 分鐘。
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-
     steps:
+
+      # 取出這次要檢查的程式碼。
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 準備 Node.js 22，並快取 npm 下載的套件以縮短安裝時間。
       - name: Use Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
 
+      # 依鎖定檔安裝依賴，確保檢查環境使用一致的套件版本。
       - name: Install dependencies
         run: npm ci
 
+      # 依序檢查型別、單元測試、建置與素材大小；建置前會同步遊戲資料。
       - name: Typecheck, unit tests, build and asset budget
         run: npm run check
 
+      # 確認重新產生的遊戲資料已提交，避免原始資料與產出不同步。
       - name: Verify generated game data is committed
         run: git diff --exit-code -- src/generated/game-data.ts
 
+      # 檢查正式依賴的已知漏洞，發現 high 或 critical 等級時視為失敗。
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 
+      # 安裝瀏覽器測試需要的 Chromium 與系統套件。
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
+      # 執行瀏覽器測試，驗證核心遊戲操作流程。
       - name: Run core browser flow
         run: npm run test:e2e
 
+      # 檢查失敗時嘗試上傳瀏覽器測試報告，保留 7 天供查閱。
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@v4

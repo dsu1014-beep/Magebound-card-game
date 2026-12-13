@@ -47,7 +47,7 @@ export const createRewardChoices = (
   rewardPool = REWARD_POOL,
 ) => {
   const candidates = rewardPool
-    .filter(({ cardId, weight }) => cardId in CARDS && Number.isFinite(weight) && weight > 0)
+    .filter(({ cardId, weight }) => Object.hasOwn(CARDS, cardId) && Number.isFinite(weight) && weight > 0)
     .map((entry) => ({ ...entry }));
   const choices: string[] = [];
 
@@ -91,7 +91,7 @@ const isStoredCampaignProgress = (value: unknown): value is StoredCampaignProgre
     && progress.playerHp <= maxHp
     && Array.isArray(progress.deckCardIds)
     && progress.deckCardIds.length > 0
-    && progress.deckCardIds.every((cardId) => typeof cardId === 'string' && cardId in CARDS)
+    && progress.deckCardIds.every((cardId) => typeof cardId === 'string' && Object.hasOwn(CARDS, cardId))
   );
 };
 

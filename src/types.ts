@@ -20,7 +20,7 @@ export type CardEffect =
   | { type: 'dismantle'; amount: number }
   | { type: 'delay'; amount: number }
   | { type: 'spendManaBlock'; amount: number }
-  | { type: 'damagePerElement'; amount: number }
+  | { type: 'damageWithElementMarks'; amount: number }
   | { type: 'resonanceRefund'; amount: number }
   | { type: 'clearElementMarks'; amount: number }
   | { type: 'polymorph'; amount: number }

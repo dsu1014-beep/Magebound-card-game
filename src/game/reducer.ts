@@ -1,3 +1,4 @@
+// 戰鬥規則主體：接收操作指令，計算結果並產生新的遊戲狀態。
 import { produce } from 'immer';
 import { CARDS, CHARACTERS, ENCOUNTERS, ENEMIES, resolveCharacterId } from '../data';
 import type {
@@ -13,7 +14,8 @@ import type {
   CharacterId,
   SkeletonState,
 } from '../types';
-// UI回報使用者行為(定義reducer可以接收的遊戲操作指令)
+
+// 介面可送出的遊戲動作，包含玩家操作及攻擊動畫的命中、結束通知。
 type GameAction =
   | { type: 'start'; encounterId: string; playerHp?: number; deckCardIds?: string[]; characterId?: CharacterId }
   | { type: 'selectCard'; cardUid: string }
@@ -35,7 +37,8 @@ type GameAction =
   | { type: 'enemyAttackLanded'; enemyUid: string; turn: number }
   | { type: 'finishEnemyAttack'; enemyUid: string; turn: number }
   | { type: 'returnToMenu' };
-// 戰鬥的固定限制與規則
+
+// 戰鬥的固定設定：手牌上限、元素共鳴與骷髏的基礎數值。
 const HAND_LIMIT = 8;
 const STARTING_HAND = 5;
 const RESONANCE_ELEMENTS: CardElement[] = ['fire', 'frost', 'lightning'];
@@ -45,27 +48,32 @@ const SKELETON_LIMIT = SKELETON_SLOTS.length;
 const SKELETON_MAX_HP = 6;
 const SKELETON_LIFETIME = 3;
 const SKELETON_DAMAGE = 4;
-// 可以套用效果倍率的卡牌效果種類
+export const SKELETON_REPLACEMENT_DAMAGE = 3;
+
+// 可接受延遲施法強化的效果，避免抽牌、法力等效果也被放大。
 const SCALABLE_EFFECT_TYPES: ReadonlySet<CardEffect['type']> = new Set([
   'damage',
   'block',
   'damageIfPreviousFrost',
-  'damagePerElement',
+  'damageWithElementMarks',
   'damageAllEnemies',
   'damageWithSkeletons',
 ]);
-// 確保所有 CardEffect 類型都有對應的處理邏輯 沒有就報錯
+
+// 未處理的卡牌效果直接報錯，避免新增效果後遺漏結算邏輯。
 const assertNever = (value: never): never => {
   throw new Error(`未處理的卡牌效果：${JSON.stringify(value)}`);
 };
-// UID命名
+
+// 為每張實體卡牌與場上單位產生識別碼，區分相同種類的不同個體。
 let uidSequence = 0;
 
 const makeUid = (prefix: string) => {
   uidSequence += 1;
   return `${prefix}_${Date.now().toString(36)}_${uidSequence.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 };
-// 洗牌演算法
+
+// 隨機打亂牌組順序，保留傳入的原始陣列。
 const shuffle = <T,>(items: T[]) => {
   const next = [...items];
   for (let index = next.length - 1; index > 0; index -= 1) {
@@ -74,7 +82,8 @@ const shuffle = <T,>(items: T[]) => {
   }
   return next;
 };
-// 建立玩家英雄狀態(開局數值)
+
+// 依角色設定建立開局狀態，可帶入戰役延續的生命值。
 const freshPlayer = (characterId: CharacterId, hp?: number) => {
   const { maxHp, initialMana } = CHARACTERS[characterId];
   return {
@@ -93,7 +102,8 @@ const freshPlayer = (characterId: CharacterId, hp?: number) => {
     skeletonDamageBonus: 0,
   };
 };
-// 遊戲初始狀態之定義
+
+// 尚未進入戰鬥的初始狀態，返回主選單時也使用這份設定。
 export const initialGameState: GameState = {
   phase: 'menu',
   encounterId: null,
@@ -110,9 +120,10 @@ export const initialGameState: GameState = {
   defeatedSkeletons: [],
   pendingSummonReplacementCardUid: null,
 };
-// 檢查卡牌是否合法 如若整組傳入之卡牌都合法就轉化成物件 賦予各自UID並洗牌(有套用到上面的洗牌演算法)
+
+// 驗證牌組內容，為每張牌建立個別識別碼並洗牌。
 const buildDeck = (source: readonly string[]): CardInstance[] => {
-  const invalidCardIds = [...new Set(source.filter((cardId) => !(cardId in CARDS)))];
+  const invalidCardIds = [...new Set(source.filter((cardId) => !Object.hasOwn(CARDS, cardId)))];
 
   if (source.length === 0) {
     throw new Error('牌組不能是空的。');
@@ -124,7 +135,8 @@ const buildDeck = (source: readonly string[]): CardInstance[] => {
 
   return shuffle(source.map((cardId) => ({ uid: makeUid('card'), cardId })));
 };
-// 建立敵人資料狀態(類似玩家開局狀態)
+
+// 依怪物設定建立場上敵人，初始化生命、外觀與第一個行動。
 const buildEnemy = (defId: string): EnemyState => {
   const def = ENEMIES[defId];
   if (!def) {
@@ -136,7 +148,7 @@ const buildEnemy = (defId: string): EnemyState => {
   }
 
   const intent = def.pattern[0];
-    // 敵人只有一張圖片就用那張 兩張以上就用隨機選取的演算法
+  // 從可用圖片中隨機選擇外觀，不影響怪物能力。
   const images = def.images.length > 0 ? def.images : [def.image];
   const image = images[Math.floor(Math.random() * images.length)];
 
@@ -154,7 +166,8 @@ const buildEnemy = (defId: string): EnemyState => {
     polymorphTurns: 0,
   };
 };
-// 計算卡牌套用臨時費用與雷電減費後的實際魔力消耗
+
+// 計算套用臨時費用與雷電減費後的實際法力消耗。
 const calculateCardCost = (
   player: { readonly nextLightningDiscount: number },
   card: CardInstance,
@@ -165,27 +178,34 @@ const calculateCardCost = (
   return Math.max(0, baseCost - lightningDiscount);
 };
 
+// 提供介面顯示與出牌檢查使用的卡牌費用。
 export const getCardCost = (
   state: { readonly player: { readonly nextLightningDiscount: number } },
   card: CardInstance,
 ) =>
   calculateCardCost(state.player, card, CARDS[card.cardId]);
 
+// 判斷這張牌是否需要指定另一張手牌作為目標。
 export const cardNeedsHandTarget = (def: CardDef) =>
   def.effects.some((effect) => effect.type === 'dismantle' || effect.type === 'delay');
 
+// 找出仍存活且本回合尚未攻擊的骷髏。
 export const getReadySkeletons = (state: Pick<GameState, 'skeletons'>) =>
   state.skeletons.filter((skeleton) => skeleton.hp > 0 && !skeleton.hasAttacked);
 
+// 檢查戰鬥階段、法力及特殊出牌條件，供介面與實際出牌共用。
 export const canPlayCard = (state: GameState, card: CardInstance) => {
   const def = CARDS[card.cardId];
   if (state.phase !== 'playing' || state.player.mana < getCardCost(state, card)) return false;
+  if (cardNeedsHandTarget(def) && !state.hand.some(({ uid }) => uid !== card.uid)) return false;
+  if (def.effects.some(({ type }) => type === 'skeletonMarch') && getReadySkeletons(state).length === 0) return false;
 
   const hasLivingSkeleton = state.skeletons.some((skeleton) => skeleton.hp > 0);
   if (def.target === 'skeleton') return hasLivingSkeleton;
   return !hasLivingSkeleton || !def.effects.some((effect) => effect.type === 'summonSkeletonIfAlone');
 };
 
+// 處理抽牌與棄牌重洗；超出手牌上限的牌會放進棄牌堆。
 const drawCards = (draft: GameState, amount: number, reshuffleDiscard = true) => {
   for (let drawn = 0; drawn < amount; drawn += 1) {
     if (draft.deck.length === 0) {
@@ -205,6 +225,7 @@ const drawCards = (draft: GameState, amount: number, reshuffleDiscard = true) =>
   }
 };
 
+// 先由護盾吸收傷害，再算出剩餘護盾與實際生命損失。
 const takeBlockedDamage = (block: number, damage: number) => {
   const absorbed = Math.min(block, damage);
   return {
@@ -213,6 +234,7 @@ const takeBlockedDamage = (block: number, damage: number) => {
   };
 };
 
+// 結算玩家受傷，生命歸零時切換為戰敗。
 const damagePlayer = (draft: GameState, damage: number) => {
   const result = takeBlockedDamage(draft.player.block, damage);
   draft.player.block = result.block;
@@ -224,6 +246,7 @@ const damagePlayer = (draft: GameState, damage: number) => {
   }
 };
 
+// 套用玩家傷害增益，再扣除敵人的護盾與生命。
 const damageEnemy = (draft: GameState, enemy: EnemyState, rawDamage: number) => {
   const damage = rawDamage + draft.player.focus;
   const result = takeBlockedDamage(enemy.block, damage);
@@ -231,6 +254,7 @@ const damageEnemy = (draft: GameState, enemy: EnemyState, rawDamage: number) => 
   enemy.hp = Math.max(0, enemy.hp - result.hpLoss);
 };
 
+// 在空位召喚骷髏，並套用本回合首次召喚的契約生命加成。
 const summonSkeleton = (draft: GameState) => {
   const slot = SKELETON_SLOTS.find((candidate) => !draft.skeletons.some((skeleton) => skeleton.slot === candidate));
   if (slot === undefined) return;
@@ -249,6 +273,7 @@ const summonSkeleton = (draft: GameState) => {
   });
 };
 
+// 移除骷髏並留下退場紀錄，供介面播放戰敗或犧牲演出。
 const defeatSkeleton = (draft: GameState, skeleton: SkeletonState, cause: DefeatedSkeletonState['cause']) => {
   const { uid, slot } = skeleton;
   draft.skeletons = draft.skeletons.filter((unit) => unit.uid !== uid);
@@ -256,6 +281,7 @@ const defeatSkeleton = (draft: GameState, skeleton: SkeletonState, cause: Defeat
   if (draft.skeletonGuardUid === uid) delete draft.skeletonGuardUid;
 };
 
+// 結算骷髏受傷，存活時記錄受擊，生命歸零時安排退場。
 const damageSkeleton = (draft: GameState, skeleton: SkeletonState, damage: number) => {
   if (damage <= 0) return;
 
@@ -267,6 +293,7 @@ const damageSkeleton = (draft: GameState, skeleton: SkeletonState, damage: numbe
   }
 };
 
+// 結算骷髏攻擊與傷害加成，並消耗本回合的攻擊次數。
 const attackWithSkeleton = (draft: GameState, skeleton: SkeletonState, enemy: EnemyState, bonus = 0) => {
   skeleton.hasAttacked = true;
   if (enemy.hp > 0) {
@@ -274,17 +301,20 @@ const attackWithSkeleton = (draft: GameState, skeleton: SkeletonState, enemy: En
   }
 };
 
+// 取得敵人目前行動，攻擊數值會套用墓穴封印的減傷。
 export const getEnemyIntent = (enemy: EnemyState): Intent => {
   if (enemy.intent.type !== 'attack' || !enemy.attackReduction) return enemy.intent;
   return { type: 'attack', amount: Math.max(0, enemy.intent.amount - enemy.attackReduction) };
 };
 
+// 依怪物行動表循環取得下一個行動。
 const nextIntent = (enemy: EnemyState): Intent => {
   const def = ENEMIES[enemy.defId];
   enemy.intentIndex = (enemy.intentIndex + 1) % def.pattern.length;
   return def.pattern[enemy.intentIndex];
 };
 
+// 敵人全數倒下時判定勝利，並清除尚未完成的選牌或替換操作。
 const checkBattleEnd = (draft: GameState) => {
   if (draft.enemies.every((enemy) => enemy.hp <= 0)) {
     draft.phase = 'won';
@@ -300,6 +330,7 @@ interface CardPlayContext {
   isResonant: boolean;
 }
 
+// 更新元素印記與出牌連動，處理稜鏡回聲及三相攻擊加成的觸發。
 const registerElementCast = (draft: GameState, def: CardDef): CardPlayContext => {
   const previousElement = draft.player.previousElement;
   const isResonanceElement = RESONANCE_ELEMENTS.includes(def.element);
@@ -337,6 +368,7 @@ const registerElementCast = (draft: GameState, def: CardDef): CardPlayContext =>
   };
 };
 
+// 出牌完整流程：檢查目標、支付法力、執行效果，再處理卡牌去向與勝利判定。
 const playCard = (
   draft: GameState,
   cardUid: string,
@@ -379,6 +411,7 @@ const playCard = (
     return;
   }
 
+  // 召喚空間已滿時，先等待玩家選擇替換的骷髏，暫不支付費用。
   const hasSkeletonSummon = def.effects.some((effect) =>
     effect.type === 'summonSkeleton' || effect.type === 'summonSkeletonPair'
   );
@@ -407,8 +440,7 @@ const playCard = (
     { targetEnemy, targetCardUid, targetSkeleton, useResonanceAttackBonus, animateMarch },
   );
 
-  // The played card cannot be drawn by its own effects. It only enters the
-  // discard pile after all effects have finished resolving.
+  // 效果全部完成後才進棄牌堆，避免卡牌被自己的抽牌效果再次抽到。
   if (def.kind !== 'power' && !exhaustSelf) {
     const discardedCard = { ...card };
     delete discardedCard.temporaryCost;
@@ -418,6 +450,7 @@ const playCard = (
   checkBattleEnd(draft);
 };
 
+// 計算可強化效果的實際數值，倍率計算後向上取整。
 const getEnhancedEffectAmount = (
   card: CardInstance,
   effect: CardDef['effects'][number],
@@ -428,6 +461,7 @@ const getEnhancedEffectAmount = (
     : effect.amount;
 };
 
+// 依卡牌資料的順序執行效果，處理傷害、護盾、抽牌、召喚及條件加成。
 const applyCardEffects = (
   draft: GameState,
   card: CardInstance,
@@ -524,12 +558,15 @@ const applyCardEffects = (
           const targetIndex = draft.hand.findIndex((item) => item.uid === targetCardUid);
           if (targetIndex >= 0) {
             const [delayedCard] = draft.hand.splice(targetIndex, 1);
-            const enhancedCard = {
+            const delayedDef = CARDS[delayedCard.cardId];
+            const storedCard = {
               ...delayedCard,
-              effectMultiplier: Math.max(delayedCard.effectMultiplier ?? 1, 1.5),
+              temporaryCost: Math.max(0, delayedDef.cost - amount),
             };
-            delete enhancedCard.temporaryCost;
-            draft.delayed.push(enhancedCard);
+            if (delayedDef.effects.some(({ type }) => SCALABLE_EFFECT_TYPES.has(type))) {
+              storedCard.effectMultiplier = 1.5;
+            }
+            draft.delayed.push(storedCard);
           }
         }
         break;
@@ -538,12 +575,12 @@ const applyCardEffects = (
         draft.player.block += draft.player.mana * amount;
         draft.player.mana = 0;
         break;
-      case 'damagePerElement':
+      case 'damageWithElementMarks':
         if (targetEnemy) {
           damageEnemy(
             draft,
             targetEnemy,
-            addResonanceAttackBonus(amount * context.distinctElementCount),
+            addResonanceAttackBonus(amount * (1 + context.distinctElementCount)),
           );
         }
         break;
@@ -628,22 +665,14 @@ const applyCardEffects = (
   }
 };
 
+// 新回合將封存卡牌送回手牌，空間不足的部分繼續保留。
 const returnDelayedCards = (draft: GameState) => {
-  const returning = draft.delayed;
-  draft.delayed = [];
-
-  for (const card of returning) {
-    if (draft.hand.length >= HAND_LIMIT) {
-      const discardedCard = { ...card };
-      delete discardedCard.temporaryCost;
-      delete discardedCard.effectMultiplier;
-      draft.discard.push(discardedCard);
-    } else {
-      draft.hand.push({ ...card, temporaryCost: 0 });
-    }
-  }
+  const availableSlots = HAND_LIMIT - draft.hand.length;
+  if (availableSlots <= 0 || draft.delayed.length === 0) return;
+  draft.hand.push(...draft.delayed.splice(0, availableSlots));
 };
 
+// 決定敵人攻擊玩家或骷髏，優先遵守指定骷髏守護的效果。
 const chooseEnemyAttackTarget = (draft: GameState, targetIndex?: number) => {
   if (draft.characterId !== 'necromancer') return null;
 
@@ -656,6 +685,7 @@ const chooseEnemyAttackTarget = (draft: GameState, targetIndex?: number) => {
   return target?.uid ?? null;
 };
 
+// 結算一次敵方攻擊，消耗減傷與守護效果，再推進敵人的行動表。
 const resolveEnemyAttack = (draft: GameState, attack: PendingEnemyAttack) => {
   const enemy = draft.enemies[attack.enemyIndex];
   delete enemy.attackReduction;
@@ -670,6 +700,7 @@ const resolveEnemyAttack = (draft: GameState, attack: PendingEnemyAttack) => {
   attack.landed = true;
 };
 
+// 依序執行敵方行動；需要動畫時先暫停，等待介面回報命中與結束後接續。
 const runEnemyTurn = (draft: GameState, startIndex: number, animate: boolean, targetIndex?: number) => {
   for (let index = startIndex; index < draft.enemies.length && draft.phase === 'playing'; index += 1) {
     const enemy = draft.enemies[index];
@@ -704,6 +735,7 @@ const runEnemyTurn = (draft: GameState, startIndex: number, animate: boolean, ta
   delete draft.skeletonGuardUid;
   if (draft.phase !== 'playing') return;
 
+  // 敵方行動結束後更新骷髏存續時間，並重設每回合的攻擊狀態。
   if (draft.characterId === 'necromancer') {
     draft.skeletons = draft.skeletons
       .filter((skeleton) => skeleton.hp > 0)
@@ -716,6 +748,7 @@ const runEnemyTurn = (draft: GameState, startIndex: number, animate: boolean, ta
     draft.player.skeletonDamageBonus = 0;
   }
 
+  // 開始玩家新回合：清除護盾、補充法力、重設連動紀錄、返還封存牌並抽牌。
   draft.player.block = 0;
   draft.turn += 1;
   draft.player.maxMana =
@@ -729,11 +762,13 @@ const runEnemyTurn = (draft: GameState, startIndex: number, animate: boolean, ta
   drawCards(draft, 2);
 };
 
+// 動作入口：依介面送來的指令更新狀態，由 Immer 保留原狀態並產生下一份狀態。
 export const gameReducer = produce((draft: GameState, action: GameAction) => {
   if (action.type === 'returnToMenu') {
     return initialGameState;
   }
 
+  // 建立新戰鬥，載入關卡與角色資料，並抽取起始手牌。
   if (action.type === 'start') {
     const encounter = ENCOUNTERS.find((item) => item.id === action.encounterId);
     if (!encounter) {
@@ -761,11 +796,13 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     return;
   }
 
+  // 骷髏退場動畫結束後，清除對應的畫面紀錄。
   if (action.type === 'clearSkeletonDefeat') {
     draft.defeatedSkeletons = draft.defeatedSkeletons.filter((unit) => unit.uid !== action.skeletonUid);
     return;
   }
 
+  // 敵人命中時扣血，返回原位後接續下一名敵人的行動。
   if (action.type === 'enemyAttackLanded' || action.type === 'finishEnemyAttack') {
     const attack = draft.pendingEnemyAttack;
     if (!attack || attack.enemyUid !== action.enemyUid || draft.turn !== action.turn) return;
@@ -778,6 +815,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     return;
   }
 
+  // 亡骨行軍逐隻結算命中與返回，全部完成或目標倒下後結束連擊。
   if (action.type === 'skeletonMarchLanded' || action.type === 'finishSkeletonMarchStrike') {
     const march = draft.pendingSkeletonMarch;
     if (!march || march.enemyUid !== action.enemyUid || march.skeletonUids[0] !== action.skeletonUid) return;
@@ -795,7 +833,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
         march.landed = false;
         return;
       }
-      // An early kill still spends every skeleton attack reserved by the card.
+      // 目標提早倒下時，其餘參與行軍的骷髏仍消耗攻擊次數。
       draft.skeletons.forEach((skeleton) => {
         if (march.skeletonUids.includes(skeleton.uid)) skeleton.hasAttacked = true;
       });
@@ -805,8 +843,10 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     return;
   }
 
+  // 戰鬥未進行或連續攻擊尚未完成時，不接受後續的一般操作。
   if (draft.phase !== 'playing' || draft.pendingEnemyAttack || draft.pendingSkeletonMarch) return;
 
+  // 選牌與出牌操作：依目標種類交由共用的出牌流程處理。
   if (action.type === 'selectCard') {
     const card = draft.hand.find((item) => item.uid === action.cardUid);
     if (!card) return;
@@ -847,6 +887,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     playCard(draft, action.cardUid, { skeletonUid: action.skeletonUid });
   }
 
+  // 手動指定骷髏攻擊，確認雙方存活且骷髏尚有攻擊次數。
   if (action.type === 'attackWithSkeleton') {
     if (draft.characterId !== 'necromancer') return;
     const skeleton = draft.skeletons.find((item) =>
@@ -860,6 +901,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     checkBattleEnd(draft);
   }
 
+  // 確認滿額召喚的替換：支付費用、替換骷髏，並對全體敵人造成傷害。
   if (action.type === 'confirmSkeletonReplacement') {
     const cardUid = draft.pendingSummonReplacementCardUid;
     if (!cardUid) return;
@@ -885,7 +927,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     draft.skeletons.splice(skeletonIndex, 1);
     draft.enemies
       .filter((enemy) => enemy.hp > 0)
-      .forEach((enemy) => damageEnemy(draft, enemy, 3));
+      .forEach((enemy) => damageEnemy(draft, enemy, SKELETON_REPLACEMENT_DAMAGE));
     summonSkeleton(draft);
     draft.pendingSummonReplacementCardUid = null;
     checkBattleEnd(draft);
@@ -895,6 +937,7 @@ export const gameReducer = produce((draft: GameState, action: GameAction) => {
     draft.pendingSummonReplacementCardUid = null;
   }
 
+  // 結束玩家回合並啟動敵方行動；beginEnemyTurn 會等待介面的攻擊動畫通知。
   if (action.type === 'endTurn' || action.type === 'beginEnemyTurn') {
     draft.selectedCardUid = null;
     draft.pendingSummonReplacementCardUid = null;

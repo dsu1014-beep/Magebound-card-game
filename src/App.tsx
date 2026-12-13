@@ -1,5 +1,7 @@
+// 組合遊戲畫面與玩家操作，戰鬥規則由 game/reducer.ts 處理。
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useReducer,
@@ -17,6 +19,7 @@ import {
   Minimize2,
   Mountain,
   Shield,
+  Smartphone,
   Snowflake,
   Sparkles,
   Sword,
@@ -71,9 +74,11 @@ import {
   getEnemyIntent,
   getReadySkeletons,
   initialGameState,
+  SKELETON_REPLACEMENT_DAMAGE,
 } from './game/reducer';
 import type { CardElement, CharacterId, CardInstance, DefeatedSkeletonState, EnemyState, Intent } from './types';
 
+// 畫面使用的角色、場景與音樂素材。
 const HERO_IMAGE = '/hero-v4.webp';
 const HERO_CHIBI_IMAGE = '/hero-chibi-v2.webp';
 const HERO_CHIBI_DEFEATED_IMAGE = '/hero-chibi-defeated-v1.webp';
@@ -86,14 +91,17 @@ const MANA_ICON_IMAGE = '/mana-crystal-v1.webp';
 const BATTLEGROUND_IMAGE = '/battleground-v2.webp';
 const BATTLE_MUSIC_SOURCE = '/battlemusic.ogg';
 const MENU_MUSIC_SOURCE = '/menu-bgm.ogg';
+// 演出時間與拖曳門檻，用來協調動畫節奏及避免誤操作。
 const CARD_RESOLUTION_LOCK_MS = 520;
 const ENEMY_IMPACT_LOCK_MS = 1120;
 const ATTACK_LUNGE_MS = 260;
 const ATTACK_RETURN_MS = 230;
+const CARD_DRAG_THRESHOLD_PX = 8;
 
 type BattleMode = 'training' | 'campaign';
 type MenuView = 'main' | 'character';
 
+// 各元素在介面上顯示的名稱與圖示。
 const ELEMENT_META = {
   fire: { label: '火焰', icon: Flame },
   frost: { label: '冰霜', icon: Snowflake },
@@ -102,6 +110,7 @@ const ELEMENT_META = {
   arcane: { label: '祕法', icon: Sparkles },
 } satisfies Record<CardElement, { label: string; icon: typeof Flame }>;
 
+// 將怪物行動轉成畫面上的圖示、文字與樣式。
 const intentLabel = (intent: Intent) => {
   if (intent.type === 'attack') {
     return { icon: Sword, text: `攻擊 ${intent.amount}`, amount: intent.amount, className: 'danger' };
@@ -109,10 +118,14 @@ const intentLabel = (intent: Intent) => {
   return { icon: Shield, text: `防禦 ${intent.amount}`, amount: intent.amount, className: 'guard' };
 };
 
+// 將數值換算成百分比，供血條等比例顯示使用。
 const ratio = (value: number, max: number) => `${Math.max(0, Math.min(100, (value / max) * 100))}%`;
 
+// 卡牌拖曳瞄準的資料格式，包含卡牌、拖曳狀態與座標。
 interface AimingState {
   cardUid: string;
+  pointerId: number;
+  dragged: boolean;
   pointerDownX: number;
   pointerDownY: number;
   startX: number;
@@ -121,6 +134,7 @@ interface AimingState {
   y: number;
 }
 
+// 骷髏拖曳攻擊的資料格式，包含骷髏、來源按鈕與座標。
 interface SkeletonAimingState {
   skeletonUid: string;
   source: HTMLButtonElement;
@@ -131,11 +145,13 @@ interface SkeletonAimingState {
   y: number;
 }
 
+// 敵人命中特效的資料格式，用來識別每次演出與特效種類。
 interface EnemyImpact {
   key: number;
   type: SpellVisual | null;
 }
 
+// 取得角色圖片實際顯示的中心，讓攻擊與特效對準角色。
 const artCenter = (image: HTMLImageElement) => {
   const rect = image.getBoundingClientRect();
   const aspectRatio = image.naturalWidth > 0 ? image.naturalHeight / image.naturalWidth : 1;
@@ -147,6 +163,7 @@ const artCenter = (image: HTMLImageElement) => {
   };
 };
 
+// 播放衝向目標再返回的動畫，分別在命中與結束時通知戰鬥流程。
 const playAttackLunge = (
   source: HTMLImageElement | null | undefined,
   target: HTMLImageElement | null | undefined,
@@ -185,6 +202,7 @@ const playAttackLunge = (
   return stop;
 };
 
+// 計算拖曳瞄準時的箭頭曲線與目標標記。
 const aimingGeometry = (aiming: {
   startX: number;
   startY: number;
@@ -226,6 +244,7 @@ const aimingGeometry = (aiming: {
   };
 };
 
+// 管理全螢幕切換，並同步瀏覽器目前的顯示狀態。
 function useFullscreen() {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -247,6 +266,7 @@ function useFullscreen() {
   return { isFullscreen, toggleFullscreen };
 }
 
+// 平滑調整音量，避免音樂突然開始或中斷。
 const fadeAudio = (
   audio: HTMLAudioElement,
   targetVolume: number,
@@ -272,6 +292,7 @@ const fadeAudio = (
   return () => window.cancelAnimationFrame(frame);
 };
 
+// 管理背景音樂播放、場景切歌與音樂開關，並同步儲存的偏好。
 function useMusic(activeSource: string | null) {
   const [musicOn, setMusicOn] = useState(loadMusicEnabled);
   const musicEnabledRef = useRef(musicOn);
@@ -430,6 +451,7 @@ function useMusic(activeSource: string | null) {
   return { musicOn, toggleMusic, ensureMusic };
 }
 
+// 共用數值條，顯示目前數值與上限的比例。
 function Meter({
   value,
   max,
@@ -458,6 +480,7 @@ function Meter({
   );
 }
 
+// 共用的音樂與全螢幕控制按鈕。
 function InterfaceControls({
   musicOn,
   isFullscreen,
@@ -488,6 +511,7 @@ function InterfaceControls({
   );
 }
 
+// 主選單：提供訓練戰、一般模式與繼續戰役的入口。
 function Menu({
   savedCampaign,
   onStartTraining,
@@ -550,6 +574,7 @@ function Menu({
   );
 }
 
+// 角色選單：選擇角色，確認後進入所選模式的戰鬥。
 function CharacterMenu({
   mode,
   savedCampaign,
@@ -673,6 +698,7 @@ function CharacterMenu({
   );
 }
 
+// 敵人介面：顯示外觀、生命、護盾、下一步行動與受擊效果。
 export function EnemyCard({
   enemy,
   impact,
@@ -725,6 +751,7 @@ export function EnemyCard({
     <button
       className={`enemy-card ${selectable ? 'is-targetable' : ''} ${dragOver ? 'is-drag-over' : ''} ${defeated ? 'is-defeated' : ''} ${polymorphed ? 'is-polymorphed' : ''}`}
       data-enemy-id={enemy.uid}
+      tabIndex={defeated ? -1 : undefined}
       aria-disabled={defeated || !selectable}
       aria-label={defeated
         ? `${enemy.name}，已陣亡`
@@ -776,6 +803,7 @@ export function EnemyCard({
   );
 }
 
+// 骷髏退場演出：依死亡原因播放動畫，結束後移除畫面紀錄。
 function DefeatedSkeleton({ skeleton, onFinish }: {
   skeleton: DefeatedSkeletonState;
   onFinish: () => void;
@@ -805,6 +833,7 @@ function DefeatedSkeleton({ skeleton, onFinish }: {
   );
 }
 
+// 選單、戰鬥與關卡切換時使用的全畫面轉場。
 function ScreenTransition({
   transitionKey,
   phase,
@@ -815,6 +844,7 @@ function ScreenTransition({
   return <div key={transitionKey} className={`screen-transition is-${phase}`} aria-hidden="true" />;
 }
 
+// 共用元素標記，顯示元素圖示與名稱。
 function ElementBadge({
   element,
   className = '',
@@ -838,6 +868,7 @@ function ElementBadge({
   );
 }
 
+// 手牌介面：顯示卡面、費用與強化狀態，並接收點選和拖曳操作。
 function HandCard({
   card,
   cost,
@@ -879,6 +910,7 @@ function HandCard({
       className={`hand-card-slot ${selected ? 'is-selected' : ''} ${handTargetable ? 'is-hand-target' : ''} ${enhanced ? 'is-enhanced' : ''}`}
       style={fanStyle}
       disabled={!playable && !handTargetable}
+      aria-pressed={selected}
       aria-label={`${def.name}，${elementLabel}屬性${enhanced ? '，效果已提升 50%' : ''}，費用 ${cost}，${def.text}`}
       onClick={onPlay}
       draggable={false}
@@ -904,6 +936,7 @@ function HandCard({
   );
 }
 
+// 過關獎勵介面：顯示候選卡牌與回復生命資訊，讓玩家選擇獎勵。
 function RewardPanel({
   cardIds,
   hpBeforeHealing,
@@ -954,17 +987,21 @@ function RewardPanel({
   );
 }
 
+// 畫面主控：連接戰鬥狀態、選單、戰役進度與各種操作及演出。
 export default function App() {
   const [state, dispatch] = useReducer(gameReducer, initialGameState);
   const { isFullscreen, toggleFullscreen } = useFullscreen();
   const musicSource = state.phase === 'menu' ? MENU_MUSIC_SOURCE : BATTLE_MUSIC_SOURCE;
   const { musicOn, toggleMusic, ensureMusic } = useMusic(musicSource);
+  // 管理目前模式、角色選擇、戰役進度與待選獎勵。
   const [battleMode, setBattleMode] = useState<BattleMode | null>(null);
   const [menuView, setMenuView] = useState<MenuView>('main');
   const [pendingBattleMode, setPendingBattleMode] = useState<BattleMode | null>(null);
   const [selectedCharacterId, setSelectedCharacterId] = useState<CharacterId>('arcane-mage');
   const [campaignProgress, setCampaignProgress] = useState<CampaignProgress | null>(() => loadCampaignProgress());
+  const campaignFinishedRef = useRef(false);
   const [rewardChoices, setRewardChoices] = useState<string[]>([]);
+  // 保存轉場、命中特效、拖曳與操作鎖定等介面狀態。
   const [screenTransition, setScreenTransition] = useState<{
     active: boolean;
     key: number;
@@ -990,6 +1027,7 @@ export default function App() {
   const [shieldFlash, setShieldFlash] = useState({ active: false, key: 0 });
   const [aiming, setAiming] = useState<AimingState | null>(null);
   const aimingRef = useRef<AimingState | null>(null);
+  const suppressCardClickRef = useRef<string | null>(null);
   const [dragOverEnemyUid, setDragOverEnemyUid] = useState<string | null>(null);
   const [dragOverSkeletonUid, setDragOverSkeletonUid] = useState<string | null>(null);
   const [dragOverBattlefield, setDragOverBattlefield] = useState(false);
@@ -1014,6 +1052,7 @@ export default function App() {
   const campaignStage = campaignProgress ? GENERAL_STAGES[campaignProgress.stageIndex] : null;
   const campaignWon = battleMode === 'campaign' && state.phase === 'won' && campaignProgress !== null;
   const finalCampaignWin = campaignWon && isFinalCampaignStage(campaignProgress);
+  const campaignFinished = finalCampaignWin || (battleMode === 'campaign' && state.phase === 'lost');
   const attackingEnemyUid = state.pendingEnemyAttack?.enemyUid;
   const defendingSkeletonUid = state.pendingEnemyAttack?.skeletonUid;
   const marchingSkeletonUid = state.pendingSkeletonMarch?.skeletonUids[0];
@@ -1024,6 +1063,7 @@ export default function App() {
     setInteractionLocked(locked);
   };
 
+  // 演出期間暫停操作，避免連續出牌或重複觸發動作。
   const lockInteractionsFor = (duration: number) => {
     updateInteractionLock(true);
     if (interactionLockTimerRef.current !== null) {
@@ -1035,6 +1075,7 @@ export default function App() {
     }, duration);
   };
 
+  // 先遮住畫面再切換內容，避免場景切換時直接跳動。
   const runScreenTransition = (swapScreen: () => void) => {
     if (transitionInProgressRef.current) return;
 
@@ -1052,6 +1093,21 @@ export default function App() {
     );
   };
 
+  // 離開戰鬥並回到主選單；已結束的戰役不再保留繼續入口。
+  const leaveBattle = () => {
+    void ensureMusic();
+    runScreenTransition(() => {
+      // An enemy attack can end the campaign while the transition is covering the battle.
+      if (campaignFinishedRef.current) setCampaignProgress(null);
+      setBattleMode(null);
+      setMenuView('main');
+      setPendingBattleMode(null);
+      setRewardChoices([]);
+      dispatch({ type: 'returnToMenu' });
+    });
+  };
+
+  // 觸發玩家受擊時的畫面與聲音回饋。
   const triggerPlayerHit = () => {
     if (playerHitTimerRef.current !== null) {
       window.clearTimeout(playerHitTimerRef.current);
@@ -1065,6 +1121,7 @@ export default function App() {
     }, 450);
   };
 
+  // 在指定敵人上顯示命中特效，並於演出結束後清除。
   const showEnemyImpact = (enemyUids: string[], type: SpellVisual | null, duration: number) => {
     if (enemyUids.length === 0) return;
 
@@ -1090,6 +1147,7 @@ export default function App() {
     }, duration));
   };
 
+  // 對齊目標位置，安排死靈法師的專屬特效。
   const showNecromancerCue = (visual: NecromancerVisual, selectors: readonly string[]) => {
     const screen = battleScreenRef.current;
     if (!screen || selectors.length === 0) return;
@@ -1110,6 +1168,7 @@ export default function App() {
     if (cues.length > 0) setNecromancerCues((current) => [...current, ...cues]);
   };
 
+  // 依卡牌與目標播放音效、法術演出，並協調操作鎖定及後續動畫。
   const triggerCardPresentation = (cardUid: string, requestedEnemyUids: string[] = [], skeletonUid?: string) => {
     const card = state.hand.find((item) => item.uid === cardUid);
     if (!card || !canPlayCard(state, card)) return false;
@@ -1158,6 +1217,7 @@ export default function App() {
     return false;
   };
 
+  // 離開元件時清除計時器，避免殘留演出繼續更新畫面。
   useEffect(() => () => {
     transitionTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     impactTimersRef.current.forEach((timer) => window.clearTimeout(timer));
@@ -1169,6 +1229,7 @@ export default function App() {
     }
   }, []);
 
+  // 切換戰鬥時重設特效紀錄，並清理上一場的音效及攻擊動畫。
   useEffect(() => {
     setEnemyImpacts({});
     setNecromancerCues([]);
@@ -1186,6 +1247,7 @@ export default function App() {
     };
   }, [state.encounterId]);
 
+  // 確認新骷髏已出現在畫面後，才播放召喚音效與特效。
   useEffect(() => {
     const previous = previousSkeletonUidsRef.current;
     const newSkeletonSelectors = state.skeletons.filter(({ uid }) => !previous.has(uid))
@@ -1198,6 +1260,7 @@ export default function App() {
     }
   }, [state.skeletons, state.encounterId]);
 
+  // 串接亡骨行軍與敵方攻擊動畫，命中時才通知 reducer 結算傷害。
   useEffect(() => {
     const screen = battleScreenRef.current;
     if (marchingSkeletonUid && marchEnemyUid) {
@@ -1235,6 +1298,7 @@ export default function App() {
     );
   }, [attackingEnemyUid, defendingSkeletonUid, marchingSkeletonUid, marchEnemyUid, state.encounterId, state.turn]);
 
+  // 依生命與勝敗變化，觸發敵人倒下、玩家受擊及戰敗的演出。
   useEffect(() => {
     const previousHp = previousEnemyHpRef.current;
     const soulHarvestTarget = soulHarvestTargetRef.current;
@@ -1263,6 +1327,7 @@ export default function App() {
     previousPhaseRef.current = state.phase;
   }, [state.phase]);
 
+  // 等退場演出完成一段時間後，再顯示戰鬥結果。
   useEffect(() => {
     if (state.phase !== 'won' && state.phase !== 'lost') {
       setShowBattleResult(false);
@@ -1273,16 +1338,20 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [state.phase, state.encounterId]);
 
+  // 戰役非最終關獲勝後，從角色專屬卡池產生獎勵選項。
   useEffect(() => {
     if (campaignWon && !finalCampaignWin && rewardChoices.length === 0) {
       setRewardChoices(createRewardChoices(Math.random, CHARACTERS[state.characterId].rewardPool));
     }
+  }, [campaignWon, finalCampaignWin, rewardChoices.length, state.characterId]);
 
-    if ((battleMode === 'campaign' && state.phase === 'lost') || finalCampaignWin) {
-      clearCampaignProgress();
-    }
-  }, [battleMode, campaignWon, finalCampaignWin, rewardChoices.length, state.characterId, state.phase]);
+  // 戰敗或通關後立即清除戰役存檔，避免主選單繼續已結束的戰役。
+  useLayoutEffect(() => {
+    campaignFinishedRef.current = campaignFinished;
+    if (campaignFinished) clearCampaignProgress();
+  }, [campaignFinished]);
 
+  // 獲得護盾時播放共用閃光，已有專屬護盾特效時避免重複演出。
   useEffect(() => {
     const gainedBlock = state.player.block > previousBlockRef.current;
     previousBlockRef.current = state.player.block;
@@ -1301,6 +1370,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [state.player.block]);
 
+  // 處理骷髏拖曳攻擊：尋找目標、播放衝刺，並在命中時送出攻擊動作。
   useEffect(() => {
     const clearSkeletonAiming = () => {
       if (!skeletonAimingRef.current) return;
@@ -1371,6 +1441,7 @@ export default function App() {
     };
   }, [state.characterId, state.encounterId, state.phase, state.turn]);
 
+  // 處理卡牌拖曳、放開與取消，依落點決定出牌目標。
   useEffect(() => {
     const battlefieldContainsPoint = (x: number, y: number) => {
       const screenRect = battleScreenRef.current?.getBoundingClientRect();
@@ -1390,7 +1461,7 @@ export default function App() {
 
     const handlePointerMove = (event: PointerEvent) => {
       const current = aimingRef.current;
-      if (!current || interactionLockedRef.current) return;
+      if (!current || event.pointerId !== current.pointerId || interactionLockedRef.current) return;
 
       const currentCard = state.hand.find((card) => card.uid === current.cardUid);
       const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
@@ -1404,43 +1475,48 @@ export default function App() {
         Boolean(currentDef && !needsEnemy && !needsSkeleton && !cardNeedsHandTarget(currentDef)
           && battlefieldContainsPoint(event.clientX, event.clientY)),
       );
-      const next = { ...current, x: event.clientX, y: event.clientY };
+      const dragged = current.dragged
+        || Math.hypot(event.clientX - current.pointerDownX, event.clientY - current.pointerDownY) >= CARD_DRAG_THRESHOLD_PX;
+      const next = { ...current, dragged, x: event.clientX, y: event.clientY };
       aimingRef.current = next;
       setAiming(next);
     };
 
     const handlePointerUp = (event: PointerEvent) => {
       const current = aimingRef.current;
-      // A regular click on a hand-target card does not start an aiming gesture.
-      // Ignore that pointerup so its following click can select or consume a
-      // hand card without the global handler cancelling the selection first.
-      if (!current) return;
+      // 點擊需要選擇手牌目標的卡片時，不會開始拖曳瞄準。
+      // 這裡先忽略放開滑鼠或手指的事件，
+      // 避免在後續點擊處理前，就把手牌的選取狀態取消。
+      if (!current || event.pointerId !== current.pointerId) return;
 
       if (interactionLockedRef.current) {
         cancelAiming();
         return;
       }
-      const currentCard = state.hand.find((card) => card.uid === current.cardUid);
-      const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
-      let keepSelection = false;
+      const dragged = current.dragged
+        || Math.hypot(event.clientX - current.pointerDownX, event.clientY - current.pointerDownY) >= CARD_DRAG_THRESHOLD_PX;
+      if (dragged) {
+        suppressCardClickRef.current = current.cardUid;
+        const currentCard = state.hand.find((card) => card.uid === current.cardUid);
+        const currentDef = currentCard ? CARDS[currentCard.cardId] : null;
 
-      if (currentDef?.target === 'enemy') {
-        const enemyUid = targetAtPoint(event.clientX, event.clientY, '[data-enemy-id]:not(.is-defeated)')?.dataset.enemyId;
-        if (enemyUid) {
-          const animateMarch = triggerCardPresentation(current.cardUid, [enemyUid]);
-          dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid, animateMarch });
+        if (currentDef?.target === 'enemy') {
+          const enemyUid = targetAtPoint(event.clientX, event.clientY, '[data-enemy-id]:not(.is-defeated)')?.dataset.enemyId;
+          if (enemyUid) {
+            const animateMarch = triggerCardPresentation(current.cardUid, [enemyUid]);
+            dispatch({ type: 'playCardOnEnemy', cardUid: current.cardUid, enemyUid, animateMarch });
+          }
+        } else if (currentDef?.target === 'skeleton') {
+          const skeletonUid = targetAtPoint(event.clientX, event.clientY, '[data-skeleton-id]')?.dataset.skeletonId;
+          if (skeletonUid) {
+            triggerCardPresentation(current.cardUid, [], skeletonUid);
+            dispatch({ type: 'playCardOnSkeleton', cardUid: current.cardUid, skeletonUid });
+          }
+        } else if (currentDef && !cardNeedsHandTarget(currentDef) && battlefieldContainsPoint(event.clientX, event.clientY)) {
+          triggerCardPresentation(current.cardUid);
+          dispatch({ type: 'playCard', cardUid: current.cardUid });
         }
-      } else if (currentDef?.target === 'skeleton') {
-        const skeletonUid = targetAtPoint(event.clientX, event.clientY, '[data-skeleton-id]')?.dataset.skeletonId;
-        if (skeletonUid) {
-          triggerCardPresentation(current.cardUid, [], skeletonUid);
-          dispatch({ type: 'playCardOnSkeleton', cardUid: current.cardUid, skeletonUid });
-        } else {
-          keepSelection = Math.hypot(event.clientX - current.pointerDownX, event.clientY - current.pointerDownY) < 8;
-        }
-      } else if (currentDef && !cardNeedsHandTarget(currentDef) && battlefieldContainsPoint(event.clientX, event.clientY)) {
-        triggerCardPresentation(current.cardUid);
-        dispatch({ type: 'playCard', cardUid: current.cardUid });
+        dispatch({ type: 'cancelSelection' });
       }
 
       aimingRef.current = null;
@@ -1448,10 +1524,10 @@ export default function App() {
       setDragOverEnemyUid(null);
       setDragOverSkeletonUid(null);
       setDragOverBattlefield(false);
-      if (!keepSelection) dispatch({ type: 'cancelSelection' });
     };
 
     const cancelAiming = () => {
+      if (aimingRef.current) suppressCardClickRef.current = aimingRef.current.cardUid;
       aimingRef.current = null;
       setAiming(null);
       setDragOverEnemyUid(null);
@@ -1460,16 +1536,27 @@ export default function App() {
       dispatch({ type: 'cancelSelection' });
     };
 
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && (aimingRef.current || state.selectedCardUid)) cancelAiming();
+    };
+
+    const handlePointerCancel = (event: PointerEvent) => {
+      if (aimingRef.current?.pointerId === event.pointerId) cancelAiming();
+    };
+
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', cancelAiming);
+    window.addEventListener('pointercancel', handlePointerCancel);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', cancelAiming);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [state.enemies, state.hand, state.phase, state.player.mana, state.skeletons]);
+  }, [state.enemies, state.hand, state.phase, state.player.mana, state.selectedCardUid, state.skeletons]);
 
+  // 選單階段：切換主選單與角色選單，確認後建立或接續戰鬥。
   if (state.phase === 'menu') {
     const openCharacterMenu = (mode: BattleMode) => {
       void ensureMusic();
@@ -1479,6 +1566,7 @@ export default function App() {
       });
     };
 
+    // 訓練戰使用角色初始設定；戰役則帶入儲存的關卡、生命與牌組。
     const startSelectedBattle = () => {
       if (!pendingBattleMode) return;
       void ensureMusic();
@@ -1553,8 +1641,9 @@ export default function App() {
     );
   }
 
+  // 依戰鬥與選牌狀態，決定可操作目標及瞄準提示。
   const battleEnded = state.phase === 'won' || state.phase === 'lost';
-  const targetMode = (selectedDef?.target ?? aimingDef?.target) === 'enemy';
+  const targetMode = !interactionLocked && (aimingDef?.target ?? selectedDef?.target) === 'enemy';
   const skeletonTargetMode = selectedDef?.target === 'skeleton';
   const handTargetMode = selectedDef ? cardNeedsHandTarget(selectedDef) : false;
   const aimingShape = aiming ? aimingGeometry(aiming) : null;
@@ -1584,6 +1673,7 @@ export default function App() {
         </div>
       )}
 
+      {/* 戰鬥頂欄：顯示關卡、回合、牌堆數量與音樂等控制。 */}
       <header ref={topBarRef} className="top-bar">
         {battleMode === 'campaign' && campaignStage && (
           <div className="campaign-stage">
@@ -1591,20 +1681,20 @@ export default function App() {
             <strong>{campaignProgress!.stageIndex + 1}/{GENERAL_STAGES.length}</strong>
           </div>
         )}
-        <div>
+        <div className="battle-turn">
           <span>回合</span>
           <strong>{state.turn}</strong>
         </div>
-        <div>
+        <div className="battle-pile">
           <span>牌庫</span>
           <strong>{state.deck.length}</strong>
         </div>
-        <div>
+        <div className="battle-pile">
           <span>棄牌</span>
           <strong>{state.discard.length}</strong>
         </div>
         {state.delayed.length > 0 && (
-          <div>
+          <div className="battle-pile">
             <span>封存</span>
             <strong>{state.delayed.length}</strong>
           </div>
@@ -1612,16 +1702,7 @@ export default function App() {
         <button
           type="button"
           aria-label="離開戰鬥，回到主選單"
-          onClick={() => {
-            void ensureMusic();
-            runScreenTransition(() => {
-              setBattleMode(null);
-              setMenuView('main');
-              setPendingBattleMode(null);
-              setRewardChoices([]);
-              dispatch({ type: 'returnToMenu' });
-            });
-          }}
+          onClick={leaveBattle}
         >
           <X size={18} />
           <span className="button-label">離開</span>
@@ -1634,6 +1715,7 @@ export default function App() {
         />
       </header>
 
+      {/* 敵人區：顯示敵人狀態，並接收選定攻擊目標的操作。 */}
       <section className="enemy-row" aria-label="敵人">
         {state.enemies.map((enemy) => (
           <EnemyCard
@@ -1708,6 +1790,7 @@ export default function App() {
           {state.pendingSummonReplacementCardUid && (
             <div className="skeleton-replacement" role="dialog" aria-label="選擇要替換的骷髏">
               <strong>召喚已滿，選擇替換骷髏</strong>
+              <span>替換時對全體敵人造成 {SKELETON_REPLACEMENT_DAMAGE} 點傷害。</span>
               <div className="skeleton-replacement-options">
                 {skeletonsBySlot.map((skeleton, index) => (
                   <button
@@ -1729,6 +1812,7 @@ export default function App() {
         </section>
       )}
 
+      {/* 玩家操作區：顯示角色狀態、手牌及回合操作。 */}
       <section className="player-hud" aria-label="玩家操作區">
         <div className="hero-row">
           <div className="hero-orb">
@@ -1817,7 +1901,7 @@ export default function App() {
                 </span>
               )}
               {state.player.prismaticEcho > 0 && (
-                <span className="hero-buff echo" aria-label={`稜鏡回聲，首次點亮元素獲得 ${state.player.prismaticEcho} 護盾`}>
+                <span className="hero-buff echo" aria-label={`稜鏡回聲，點亮尚未亮起的元素印記時獲得 ${state.player.prismaticEcho} 護盾`}>
                   <img src={CARDS.C_014.image} alt="" />
                   稜鏡回聲 +{state.player.prismaticEcho}
                 </span>
@@ -1832,13 +1916,36 @@ export default function App() {
           )}
         </div>
 
-        {(handTargetMode || skeletonTargetMode) && (
+        {selectedDef && !aiming && (
           <div className="hand-target-hint" role="status">
-            {handTargetMode ? '選擇另一張手牌' : '選擇一隻骷髏'}
+            {handTargetMode ? '選擇另一張手牌'
+              : skeletonTargetMode ? '選擇一隻骷髏'
+              : selectedDef.target === 'enemy' ? '選擇一名敵人（Tab 切換目標）'
+              : '再按一次手牌施放'}
           </div>
         )}
 
-        <section ref={handRowRef} className="hand-row" aria-label="手牌">
+        {/* 手牌區：處理選牌、指定目標、點擊出牌與拖曳起點。 */}
+        <section
+          ref={handRowRef}
+          className="hand-row"
+          aria-label="手牌"
+          onKeyDown={(event) => {
+            if (event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+              event.preventDefault();
+              return;
+            }
+            if (event.key !== 'Tab' || event.shiftKey || interactionLockedRef.current) return;
+            if (!(event.target instanceof HTMLButtonElement) || event.target.getAttribute('aria-pressed') !== 'true') return;
+            const selector = targetMode ? '[data-enemy-id][aria-disabled="false"]'
+              : skeletonTargetMode ? '[data-skeleton-id]:enabled' : null;
+            const firstTarget = selector ? battleScreenRef.current?.querySelector<HTMLButtonElement>(selector) : null;
+            if (firstTarget) {
+              event.preventDefault();
+              firstTarget.focus();
+            }
+          }}
+        >
           {state.hand.map((card, index) => {
             const def = CARDS[card.cardId];
             const cost = getCardCost(state, card);
@@ -1853,10 +1960,14 @@ export default function App() {
                 cost={cost}
                 index={index}
                 count={state.hand.length}
-                selected={state.selectedCardUid === card.uid}
+                selected={(aiming?.cardUid ?? state.selectedCardUid) === card.uid}
                 playable={canPlayCard(state, card) && !interactionLocked}
                 handTargetable={handTargetable}
                 onPlay={(event) => {
+                  if (event.detail > 0 && suppressCardClickRef.current === card.uid) {
+                    suppressCardClickRef.current = null;
+                    return;
+                  }
                   if (interactionLockedRef.current) return;
                   if (handTargetable) {
                     if (state.selectedCardUid) {
@@ -1866,15 +1977,26 @@ export default function App() {
                     return;
                   }
 
-                  if (cardNeedsHandTarget(def) || (def.target === 'skeleton' && event.detail === 0)) {
-                    dispatch({ type: 'selectCard', cardUid: card.uid });
+                  if (state.selectedCardUid === card.uid) {
+                    if (cardNeedsHandTarget(def)) {
+                      dispatch({ type: 'cancelSelection' });
+                      return;
+                    }
+                    if (def.target === 'self' || def.target === 'allEnemies') {
+                      triggerCardPresentation(card.uid);
+                      dispatch({ type: 'playCard', cardUid: card.uid });
+                      return;
+                    }
                   }
+                  dispatch({ type: 'selectCard', cardUid: card.uid });
                 }}
                 onAimStart={(event) => {
                   if (interactionLockedRef.current || skeletonAimingRef.current) return;
                   if (!event.isPrimary || event.button !== 0) {
                     return;
                   }
+
+                  suppressCardClickRef.current = null;
 
                   if (handTargetMode) {
                     return;
@@ -1884,13 +2006,16 @@ export default function App() {
                     return;
                   }
 
-                  event.preventDefault();
+                  // WebKit needs the touch pointerdown default to produce a click after a tap.
+                  if (event.pointerType !== 'touch') event.preventDefault();
                   event.currentTarget.setPointerCapture?.(event.pointerId);
                   const rect = event.currentTarget.getBoundingClientRect();
                   const startX = rect.left + rect.width / 2;
                   const startY = rect.top + 4;
                   const next = {
                     cardUid: card.uid,
+                    pointerId: event.pointerId,
+                    dragged: false,
                     pointerDownX: event.clientX,
                     pointerDownY: event.clientY,
                     startX,
@@ -1901,13 +2026,13 @@ export default function App() {
 
                   aimingRef.current = next;
                   setAiming(next);
-                  dispatch({ type: 'selectCard', cardUid: card.uid });
                 }}
               />
             );
           })}
         </section>
 
+        {/* 結束玩家回合，開始敵人依序行動。 */}
         <aside className="action-stack" aria-label="回合操作">
           <button
             className="end-turn-button"
@@ -1925,6 +2050,7 @@ export default function App() {
         </aside>
       </section>
 
+      {/* 領取獎勵後更新牌組與生命、儲存戰役進度，再進入下一關。 */}
       {showBattleResult && campaignWon && !finalCampaignWin && rewardChoices.length > 0 && (
         <RewardPanel
           cardIds={rewardChoices}
@@ -1950,6 +2076,7 @@ export default function App() {
         />
       )}
 
+      {/* 訓練戰結束、戰役戰敗或最終通關時顯示結算畫面。 */}
       {showBattleResult && battleEnded && (!campaignWon || finalCampaignWin) && (
         <div className="result-overlay">
           <section className="result-panel" role="status" aria-live="assertive">
@@ -1963,28 +2090,14 @@ export default function App() {
                     ? '本次一般模式已結束，再整隊挑戰。'
                     : '重新整理節奏，再來一場。'}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                runScreenTransition(() => {
-                  if (battleMode === 'campaign') {
-                    clearCampaignProgress();
-                    setCampaignProgress(null);
-                  }
-                  setBattleMode(null);
-                  setMenuView('main');
-                  setPendingBattleMode(null);
-                  setRewardChoices([]);
-                  dispatch({ type: 'returnToMenu' });
-                });
-              }}
-            >
+            <button type="button" onClick={leaveBattle}>
               回主選單
             </button>
           </section>
         </div>
       )}
 
+      {/* 依拖曳位置顯示卡牌與骷髏的瞄準箭頭。 */}
       {aimingShape && (
         <svg className="aiming-arrow" aria-hidden="true">
           <path className="aiming-arrow-line" d={aimingShape.path} />
@@ -2062,6 +2175,11 @@ export default function App() {
       {screenTransition.active && (
         <ScreenTransition transitionKey={screenTransition.key} phase={screenTransition.phase} />
       )}
+      <div className="battle-rotate-notice" role="status">
+        <Smartphone size={38} aria-hidden="true" />
+        <strong>請將手機轉回直向</strong>
+        <span>轉回直向後即可繼續目前的戰鬥。</span>
+      </div>
     </main>
   );
 }

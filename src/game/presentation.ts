@@ -51,7 +51,7 @@ export const effectHasEnemyPresentation = (effect: CardEffect): boolean => {
   switch (effect.type) {
     case 'damage':
     case 'damageIfPreviousFrost':
-    case 'damagePerElement':
+    case 'damageWithElementMarks':
     case 'polymorph':
     case 'stripBlock':
     case 'damageWithSkeletons':

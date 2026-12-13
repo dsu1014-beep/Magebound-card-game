@@ -1,3 +1,6 @@
+-- 填入遊戲內容資料，供同步工具產生遊戲使用的資料檔。
+
+-- 1. 建立或更新卡牌基本資料，供卡面顯示與遊戲判斷使用。
 INSERT INTO cards (id, name, cost, kind, target, element, description, image) VALUES
   ('C_001', '火花', 1, 'attack', 'enemy', 'fire', '造成 6 點傷害。', '/card-art/C_001-spark-v1.webp'),
   ('C_002', '冰盾術', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。', '/card-art/C_002-ice-shield-v1.webp'),
@@ -12,11 +15,11 @@ INSERT INTO cards (id, name, cost, kind, target, element, description, image) VA
   ('C_011', '餘燼探針', 0, 'attack', 'enemy', 'fire', '造成 3 點傷害。若為本回合第一張火焰牌，抽 1 張牌。', '/card-art/C_011-ember-probe-v1.webp'),
   ('C_012', '冰鏡轉相', 1, 'skill', 'self', 'frost', '獲得 7 點護盾。若上一張牌是火焰，下一張雷電牌費用 -1。', '/card-art/C_012-ice-mirror-v1.webp'),
   ('C_013', '引雷術', 1, 'attack', 'enemy', 'lightning', '造成 4 點傷害 2 次。若上一張牌是冰霜，再造成 4 點傷害。', '/card-art/C_013-call-lightning-v1.webp'),
-  ('C_014', '稜鏡回聲', 1, 'power', 'self', 'arcane', '本場戰鬥首次點亮不同元素時獲得 2 護盾；集齊三相時抽 1 張牌。', '/card-art/C_014-prismatic-echo-v1.webp'),
+  ('C_014', '稜鏡回聲', 1, 'power', 'self', 'arcane', '點亮尚未亮起的元素印記時獲得 2 護盾。每次集齊三相時抽 1 張牌。', '/card-art/C_014-prismatic-echo-v1.webp'),
   ('C_015', '逆相拆解', 0, 'skill', 'self', 'arcane', '消耗另一張手牌，獲得等同其費用的法力，最多 2 點。', '/card-art/C_015-inverse-dismantle-v1.webp'),
-  ('C_016', '延遲施法', 1, 'skill', 'self', 'arcane', '封存另一張手牌；下回合返回手牌，效果提升 50%（一次）。', '/card-art/C_016-delayed-casting-v1.webp'),
+  ('C_016', '延遲施法', 1, 'skill', 'self', 'arcane', '封存另一張手牌。下回合回手，費用 −2（最低 0），直接傷害與固定護盾 +50%，限用一次。手牌滿時繼續封存。', '/card-art/C_016-delayed-casting-v1.webp'),
   ('C_017', '奧術保險', 0, 'skill', 'self', 'arcane', '消耗所有剩餘法力，每點獲得 5 點護盾。消耗。', '/card-art/C_017-arcane-insurance-v1.webp'),
-  ('C_018', '三相坍縮', 3, 'attack', 'enemy', 'arcane', '造成 8 點傷害；本場戰鬥每點亮一種元素，再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。', '/card-art/C_018-tri-collapse-v1.webp'),
+  ('C_018', '三相坍縮', 3, 'attack', 'enemy', 'arcane', '造成 8 點傷害，每個已點亮的元素印記使這一擊再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。', '/card-art/C_018-tri-collapse-v1.webp'),
   ('C_019', '變形術', 2, 'skill', 'enemy', 'arcane', '將一名敵人變成綿羊，跳過它下一個回合。', '/card-art/C_019-polymorph-v1.webp'),
   ('C_020', '喚起骸骨', 1, 'skill', 'self', 'arcane', '召喚 1 隻骷髏士兵，存續 3 回合。', '/card-art/C_020-raise-skeleton-v2.webp'),
   ('C_021', '集骨陣', 2, 'skill', 'self', 'arcane', '召喚 2 隻骷髏士兵；場上有空位時最多召喚至上限。', '/card-art/C_021-bone-cohort-v2.webp'),
@@ -36,7 +39,7 @@ INSERT INTO cards (id, name, cost, kind, target, element, description, image) VA
   ('C_035', '靈魂交易', 0, 'skill', 'skeleton', 'arcane', '犧牲 1 隻骷髏，獲得 1 點法力並抽 1 張牌。消耗。', '/card-art/C_025-fading-breath-v1.webp'),
   ('C_036', '墓穴封印', 2, 'skill', 'enemy', 'arcane', '指定 1 名敵人，使它下一次攻擊的傷害減少 6，最低為 0。同一目標只保留一個封印。', '/card-art/C_036-crypt-seal-v1.webp'),
   ('C_037', '守墓契約', 2, 'power', 'self', 'arcane', '本場戰鬥中，每回合召喚的第一隻骷髏，最大生命與當前生命各 +2。同名效果只生效一次。', '/card-art/C_037-gravekeeper-pact-v1.webp'),
-  ('C_038', '亡骨行軍', 3, 'skill', 'enemy', 'arcane', '所有尚未攻擊的骷髏依序攻擊同一名敵人，每隻傷害 +4，並用掉各自的攻擊次數。', '/card-art/C_038-bone-march-v1.webp')
+  ('C_038', '亡骨行軍', 3, 'skill', 'enemy', 'arcane', '至少需要 1 隻尚未攻擊的骷髏。所有尚未攻擊的骷髏依序攻擊同一名敵人，每隻傷害 +4，並用掉各自的攻擊次數。', '/card-art/C_038-bone-march-v1.webp')
 ON CONFLICT(id) DO UPDATE SET
   name = excluded.name,
   cost = excluded.cost,
@@ -47,11 +50,13 @@ ON CONFLICT(id) DO UPDATE SET
   image = excluded.image,
   is_enabled = 1;
 
+-- 2. 設定死靈法師卡牌音效：攻擊牌使用暗影攻擊，其餘使用暗影召喚。
 UPDATE cards
 SET sound_slot = CASE kind WHEN 'attack' THEN 'shadowAttack' ELSE 'shadowArise' END
 WHERE id BETWEEN 'C_020' AND 'C_038';
 
-INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALUES
+-- 3. 填入卡牌的實際效果、數值與執行順序。
+INSERT INTO card_effects (card_id, position, effect_type, amount) VALUES
   ('C_001', 0, 'damage', 6),
   ('C_002', 0, 'block', 7),
   ('C_003', 0, 'block', 13),
@@ -74,13 +79,12 @@ INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALU
   ('C_013', 2, 'damageIfPreviousFrost', 4),
   ('C_014', 0, 'prismaticEcho', 2),
   ('C_015', 0, 'dismantle', 2),
-  ('C_016', 0, 'delay', 1),
+  ('C_016', 0, 'delay', 2),
   ('C_017', 0, 'spendManaBlock', 5),
   ('C_017', 1, 'exhaustSelf', 0),
-  ('C_018', 0, 'damage', 8),
-  ('C_018', 1, 'damagePerElement', 8),
-  ('C_018', 2, 'resonanceRefund', 1),
-  ('C_018', 3, 'clearElementMarks', 0),
+  ('C_018', 0, 'damageWithElementMarks', 8),
+  ('C_018', 1, 'resonanceRefund', 1),
+  ('C_018', 2, 'clearElementMarks', 0),
   ('C_019', 0, 'polymorph', 1),
   ('C_020', 0, 'summonSkeleton', 1),
   ('C_021', 0, 'summonSkeletonPair', 2),
@@ -112,6 +116,7 @@ INSERT OR IGNORE INTO card_effects (card_id, position, effect_type, amount) VALU
   ('C_037', 0, 'skeletonContract', 2),
   ('C_038', 0, 'skeletonMarch', 4);
 
+-- 4. 建立或更新怪物的名稱、生命與圖片。
 INSERT INTO monsters (id, name, max_hp, default_image, death_image) VALUES
   ('SLIME', '訓練史萊姆', 42, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
   ('GREENSLIME', '猛攻史萊姆', 30, '/forest-slime-concept-v1.webp', '/slime-defeated-v1.webp'),
@@ -125,6 +130,7 @@ ON CONFLICT(id) DO UPDATE SET
   death_image = excluded.death_image,
   is_enabled = 1;
 
+-- 5. 設定各種怪物可使用的外觀圖片。
 INSERT INTO monster_images (monster_id, position, image) VALUES
   ('SLIME', 0, '/forest-slime-concept-v1.webp'),
   ('SLIME', 1, '/forest-slime-orange-v1.webp'),
@@ -143,7 +149,8 @@ INSERT INTO monster_images (monster_id, position, image) VALUES
 ON CONFLICT(monster_id, position) DO UPDATE SET
   image = excluded.image;
 
-INSERT OR IGNORE INTO monster_intents (monster_id, position, intent_type, amount) VALUES
+-- 6. 設定各種怪物的攻擊、護盾數值與行動順序。
+INSERT INTO monster_intents (monster_id, position, intent_type, amount) VALUES
   ('SLIME', 0, 'attack', 4),
   ('SLIME', 1, 'block', 5),
   ('GREENSLIME', 0, 'attack', 6),
@@ -160,8 +167,8 @@ INSERT OR IGNORE INTO monster_intents (monster_id, position, intent_type, amount
   ('SLIMEKING', 2, 'attack', 14),
   ('SLIMEKING', 3, 'attack', 8);
 
+-- 7. 清空並重建預設角色的開局牌組。
 DELETE FROM starter_deck;
-
 INSERT INTO starter_deck (position, card_id) VALUES
   (0, 'C_001'),
   (1, 'C_001'),
@@ -174,8 +181,8 @@ INSERT INTO starter_deck (position, card_id) VALUES
   (8, 'C_012'),
   (9, 'C_013');
 
+-- 8. 清空並重建死靈法師的開局牌組。
 DELETE FROM necromancer_starter_deck;
-
 INSERT INTO necromancer_starter_deck (position, card_id) VALUES
   (0, 'C_020'),
   (1, 'C_020'),
@@ -188,8 +195,8 @@ INSERT INTO necromancer_starter_deck (position, card_id) VALUES
   (8, 'C_025'),
   (9, 'C_026');
 
+-- 9. 清空並重建預設角色的獎勵卡池與抽選權重。
 DELETE FROM reward_pool;
-
 INSERT INTO reward_pool (card_id, weight) VALUES
   ('C_004', 1),
   ('C_005', 1),
@@ -204,8 +211,8 @@ INSERT INTO reward_pool (card_id, weight) VALUES
   ('C_018', 1),
   ('C_019', 1);
 
+-- 10. 清空並重建死靈法師的獎勵卡池與抽選權重。
 DELETE FROM necromancer_reward_pool;
-
 INSERT INTO necromancer_reward_pool (card_id, weight) VALUES
   ('C_020', 1),
   ('C_021', 1),
@@ -227,7 +234,8 @@ INSERT INTO necromancer_reward_pool (card_id, weight) VALUES
   ('C_037', 1),
   ('C_038', 1);
 
-INSERT OR IGNORE INTO encounters (id, name, subtitle) VALUES
+-- 11. 填入訓練戰與一般模式關卡的名稱及副標題。
+INSERT INTO encounters (id, name, subtitle) VALUES
   ('training', '訓練戰', '先把手感找回來'),
   ('general-1', '林徑前哨', '一般模式第一關'),
   ('general-2', '史萊姆伏擊', '一般模式第二關'),
@@ -235,7 +243,8 @@ INSERT OR IGNORE INTO encounters (id, name, subtitle) VALUES
   ('general-4', '古樹圍攻', '一般模式第四關'),
   ('general-5', '史萊姆王座', '一般模式最終關');
 
-INSERT OR IGNORE INTO encounter_enemies (encounter_id, position, monster_id) VALUES
+-- 12. 設定各關卡出場的怪物及排列位置。
+INSERT INTO encounter_enemies (encounter_id, position, monster_id) VALUES
   ('training', 0, 'SLIME'),
   ('general-1', 0, 'GREENSLIME'),
   ('general-2', 0, 'GREENSLIME'),

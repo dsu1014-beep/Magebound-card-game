@@ -69,6 +69,13 @@ describe('一般模式進度', () => {
     expect(isFinalCampaignStage(next)).toBe(true);
   });
 
+  it('前四關都不是最終關', () => {
+    const progress = createCampaignProgress();
+    for (const stageIndex of [0, 1, 2, 3]) {
+      expect(isFinalCampaignStage({ ...progress, stageIndex })).toBe(false);
+    }
+  });
+
   it('獎勵固定提供三張不重複卡牌', () => {
     const choices = createRewardChoices(() => 0.5);
     expect(choices).toHaveLength(3);
@@ -98,6 +105,17 @@ describe('一般模式進度', () => {
     expect(new Set(heavierChoice).size).toBe(heavierChoice.length);
   });
 
+  it('獎勵排除不存在的牌與無效權重', () => {
+    expect(createRewardChoices(() => 0, [
+      { cardId: 'unknown', weight: 1 },
+      { cardId: 'constructor', weight: 1 },
+      { cardId: 'C_001', weight: 0 },
+      { cardId: 'C_002', weight: -1 },
+      { cardId: 'C_003', weight: Infinity },
+      { cardId: 'C_004', weight: 1 },
+    ])).toEqual(['C_004']);
+  });
+
   it('只接受有效的本機存檔', () => {
     const progress = createCampaignProgress();
     expect(parseCampaignProgress(JSON.stringify(progress))).toEqual(progress);
@@ -112,6 +130,19 @@ describe('一般模式進度', () => {
 
     expect(parseCampaignProgress(JSON.stringify(legacy))).toEqual(migrated);
     expect(parseCampaignProgress(JSON.stringify({ ...legacy, characterId: 'unknown' }))).toEqual(migrated);
+  });
+
+  it.each(['constructor', 'toString', '__proto__'])('拒絕以 %s 作為卡牌 ID 的存檔', (cardId) => {
+    const progress = { ...createCampaignProgress(), deckCardIds: ['C_001', cardId] };
+    expect(parseCampaignProgress(JSON.stringify(progress))).toBeNull();
+  });
+
+  it.each([
+    { stageIndex: -1 }, { stageIndex: 5 }, { stageIndex: 1.5 }, { stageIndex: '2' },
+    { playerHp: 0 }, { playerHp: 65 }, { playerHp: '30' },
+    { deckCardIds: [] }, { deckCardIds: ['C_001', 'unknown'] }, { deckCardIds: ['C_001', 3] },
+  ])('單獨拒絕不合法的存檔欄位 %j', (invalidFields) => {
+    expect(parseCampaignProgress(JSON.stringify({ ...createCampaignProgress(), ...invalidFields }))).toBeNull();
   });
 
   it('可以儲存、讀取並清除一般模式進度', () => {

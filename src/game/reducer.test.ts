@@ -224,6 +224,110 @@ describe('死靈法師新增的獎勵卡', () => {
   });
 });
 
+describe('戰鬥勝負和傷害', () => {
+  it('擊倒第一名敵人後繼續戰鬥，擊倒最後一名敵人後才勝利', () => {
+    const state = playingState({
+      hand: [card('C_001', 'first'), card('C_001', 'second')],
+      enemies: [enemy({ hp: 6 }), enemy({ uid: 'enemy-2', hp: 6 })],
+    });
+    const afterFirst = gameReducer(state, { type: 'playCardOnEnemy', cardUid: 'first', enemyUid: 'enemy-1' });
+    expect(afterFirst.enemies.map(({ hp }) => hp)).toEqual([0, 6]);
+    expect(afterFirst.phase).toBe('playing');
+    const afterSecond = gameReducer(afterFirst, { type: 'playCardOnEnemy', cardUid: 'second', enemyUid: 'enemy-2' });
+    expect(afterSecond.phase).toBe('won');
+  });
+
+  it('敵方回合跳過已陣亡的敵人', () => {
+    const state = playingState({
+      enemies: [enemy({ hp: 0 }), enemy({ uid: 'alive', intent: { type: 'attack', amount: 6 } })],
+    });
+    const started = gameReducer(state, { type: 'beginEnemyTurn' });
+    expect(started.pendingEnemyAttack?.enemyUid).toBe('alive');
+    const landed = gameReducer(started, { type: 'enemyAttackLanded', enemyUid: 'alive', turn: 1 });
+    const finished = gameReducer(landed, { type: 'finishEnemyAttack', enemyUid: 'alive', turn: 1 });
+    expect(finished.player.hp).toBe(58);
+    expect(finished.turn).toBe(2);
+  });
+
+  it('魔力引導讓火花從六點傷害增加到八點', () => {
+    const state = playingState({ hand: [card('C_006', 'channel'), card('C_001', 'spark')] });
+    const powered = gameReducer(state, { type: 'playCard', cardUid: 'channel' });
+    const next = gameReducer(powered, { type: 'playCardOnEnemy', cardUid: 'spark', enemyUid: 'enemy-1' });
+    expect(next.enemies[0].hp).toBe(34);
+  });
+
+  it('元素過載以三點生命換取兩點法力', () => {
+    const state = playingState({ hand: [card('C_005', 'overload')] });
+    const next = gameReducer(state, { type: 'playCard', cardUid: 'overload' });
+    expect(next.player).toMatchObject({ hp: 61, mana: 5 });
+  });
+
+  it.each([
+    { label: '場上沒有骷髏', skeletons: [] },
+    { label: '骷髏已攻擊', skeletons: [skeleton('used', { hasAttacked: true })] },
+  ])('$label時無法打出亡骨行軍', ({ skeletons }) => {
+    const state = playingState({
+      characterId: 'necromancer', hand: [card('C_038', 'march')], skeletons,
+    });
+    expect(gameReducer(state, { type: 'selectCard', cardUid: 'march' })).toBe(state);
+    expect(gameReducer(state, { type: 'playCardOnEnemy', cardUid: 'march', enemyUid: 'enemy-1', animateMarch: true })).toBe(state);
+  });
+
+  it('亡者共鳴讓骷髏本回合攻擊增加兩點傷害', () => {
+    const state = playingState({
+      characterId: 'necromancer', hand: [card('C_026', 'resonance')], skeletons: [skeleton('attacker')],
+    });
+    const powered = gameReducer(state, { type: 'playCard', cardUid: 'resonance' });
+    const next = gameReducer(powered, { type: 'attackWithSkeleton', skeletonUid: 'attacker', enemyUid: 'enemy-1' });
+    expect(next.enemies[0].hp).toBe(36);
+  });
+
+  it('骷髏擊倒最後一名敵人時判定勝利', () => {
+    const state = playingState({
+      characterId: 'necromancer', skeletons: [skeleton('attacker')], enemies: [enemy({ hp: 4 })],
+    });
+    const next = gameReducer(state, { type: 'attackWithSkeleton', skeletonUid: 'attacker', enemyUid: 'enemy-1' });
+    expect(next.phase).toBe('won');
+  });
+
+  it('替換召喚擊倒最後一名敵人時判定勝利', () => {
+    const state = playingState({
+      characterId: 'necromancer', hand: [card('C_020', 'summon')], enemies: [enemy({ hp: 3 })],
+      skeletons: skeletonSlots.map((slot) => skeleton(String(slot), { slot })),
+    });
+    const pending = gameReducer(state, { type: 'playCard', cardUid: 'summon' });
+    const next = gameReducer(pending, { type: 'confirmSkeletonReplacement', skeletonUid: '-1' });
+    expect(next.phase).toBe('won');
+  });
+
+  it('手牌達八張後，抽到的額外牌進入棄牌堆', () => {
+    const draw = card('C_008', 'draw');
+    const overflow = card('C_004', 'overflow');
+    const state = playingState({
+      hand: [draw, ...Array.from({ length: 7 }, (_, index) => card('C_001', `spark-${index}`))],
+      deck: [overflow, card('C_002', 'eighth')],
+    });
+    const next = gameReducer(state, { type: 'playCard', cardUid: draw.uid });
+    expect(next.hand).toHaveLength(8);
+    expect(next.hand.map(({ uid }) => uid)).toContain('eighth');
+    expect(next.discard).toContainEqual(overflow);
+  });
+
+  it('雷電減費保留到下一張雷電牌，消耗一次後恢復原費用', () => {
+    const original = playingState({
+      hand: [card('C_012', 'mirror'), card('C_002', 'frost'), card('C_004', 'first'), card('C_004', 'second')],
+    });
+    const state = { ...original, player: { ...original.player, mana: 6, previousElement: 'fire' as const } };
+    const combo = gameReducer(state, { type: 'playCard', cardUid: 'mirror' });
+    const other = gameReducer(combo, { type: 'playCard', cardUid: 'frost' });
+    expect(other.player.mana).toBe(4);
+    const first = gameReducer(other, { type: 'playCardOnEnemy', cardUid: 'first', enemyUid: 'enemy-1' });
+    expect(first.player.mana).toBe(3);
+    const second = gameReducer(first, { type: 'playCardOnEnemy', cardUid: 'second', enemyUid: 'enemy-1' });
+    expect(second.player.mana).toBe(1);
+  });
+});
+
 describe('gameReducer', () => {
   it('敵人撞擊時才傷害已選定的目標，回位後才選擇下一個攻擊目標', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.99);
@@ -547,6 +651,30 @@ describe('gameReducer', () => {
     expect(next.hand).toContainEqual(card('C_003', 'resonance-draw'));
   });
 
+  it('稜鏡回聲在三相坍縮清空印記後，重新點亮與集齊仍會給獎勵', () => {
+    const state = playingState();
+    let next = {
+      ...state,
+      player: { ...state.player, mana: 12 },
+      enemies: [enemy({ hp: 150, maxHp: 150 })],
+      hand: [
+        card('C_014', 'echo'), card('C_018', 'collapse'),
+        card('C_001', 'fire-1'), card('C_002', 'frost-1'), card('C_013', 'lightning-1'),
+        card('C_001', 'fire-2'), card('C_002', 'frost-2'), card('C_013', 'lightning-2'),
+      ],
+      deck: [card('C_003', 'draw-2'), card('C_003', 'draw-1')],
+    };
+    next = gameReducer(next, { type: 'playCard', cardUid: 'echo' });
+    for (const cycle of [1, 2]) {
+      next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: `fire-${cycle}`, enemyUid: 'enemy-1' });
+      next = gameReducer(next, { type: 'playCard', cardUid: `frost-${cycle}` });
+      next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: `lightning-${cycle}`, enemyUid: 'enemy-1' });
+      expect(next.player.block).toBe(13 * cycle);
+      expect(next.hand).toContainEqual(card('C_003', `draw-${cycle}`));
+      if (cycle === 1) next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: 'collapse', enemyUid: 'enemy-1' });
+    }
+  });
+
   it('逆相拆解會消耗指定手牌並取得最多兩點法力', () => {
     let next = playingState({
       player: {
@@ -574,7 +702,7 @@ describe('gameReducer', () => {
     expect(next.discard).not.toContainEqual(card('C_010', 'dismantle-target'));
   });
 
-  it('延遲施法會讓指定手牌在下回合以 0 費及 150% 效果返回，打出後恢復原費用', () => {
+  it('延遲施法使天降隕石以 4 費及 150% 傷害返回，打出後恢復原費用', () => {
     let next = playingState({
       player: {
         hp: 64,
@@ -599,19 +727,54 @@ describe('gameReducer', () => {
 
     next = gameReducer(next, { type: 'selectCard', cardUid: 'delay-spell' });
     next = gameReducer(next, { type: 'playSelectedOnCard', targetCardUid: 'delayed-meteor' });
-    expect(next.delayed).toContainEqual({ ...card('C_010', 'delayed-meteor'), effectMultiplier: 1.5 });
+    expect(next.hand).not.toContainEqual(card('C_010', 'delayed-meteor'));
 
     next = gameReducer(next, { type: 'endTurn' });
     expect(next.hand).toContainEqual({
       ...card('C_010', 'delayed-meteor'),
-      temporaryCost: 0,
+      temporaryCost: 4,
       effectMultiplier: 1.5,
     });
     expect(next.delayed).toHaveLength(0);
 
     next = gameReducer(next, { type: 'playCardOnEnemy', cardUid: 'delayed-meteor', enemyUid: 'enemy-1' });
     expect(next.enemies[0].hp).toBe(43);
+    expect(next.player.mana).toBe(3);
     expect(next.discard).toContainEqual(card('C_010', 'delayed-meteor'));
+  });
+
+  it('手牌滿時保留封存牌，下一回合有空位時先於抽牌返回', () => {
+    const filler = Array.from({ length: 8 }, (_, index) => card('C_002', `shield-${index}`));
+    const delayed = { ...card('C_010', 'meteor'), temporaryCost: 4, effectMultiplier: 1.5 };
+    const state = playingState({
+      hand: filler, delayed: [delayed], deck: [card('C_001', 'drawn')],
+      enemies: [enemy({ intent: { type: 'block', amount: 0 } })],
+    });
+    const full = gameReducer(state, { type: 'beginEnemyTurn' });
+    expect(full.delayed).toEqual([delayed]);
+    expect(full.discard).not.toContainEqual(delayed);
+    const freed = gameReducer(full, { type: 'playCard', cardUid: 'shield-0' });
+    const waiting = {
+      ...freed,
+      enemies: [enemy({ intent: { type: 'block', amount: 0 } })],
+      deck: [card('C_001', 'second-draw'), card('C_001', 'next-draw')],
+    };
+    const next = gameReducer(waiting, { type: 'beginEnemyTurn' });
+    expect(next.delayed).toHaveLength(0);
+    expect(next.hand).toContainEqual(delayed);
+    expect(next.hand).toHaveLength(8);
+    expect(next.discard).toContainEqual(card('C_001', 'next-draw'));
+  });
+
+  it('無法強化的奧術智慧仍可封存，回手為 0 費且沒有強化效果', () => {
+    let state = playingState({
+      hand: [card('C_016', 'delay'), card('C_008', 'wisdom')],
+      enemies: [enemy({ intent: { type: 'block', amount: 0 } })],
+    });
+    state = gameReducer(state, { type: 'selectCard', cardUid: 'delay' });
+    state = gameReducer(state, { type: 'playSelectedOnCard', targetCardUid: 'wisdom' });
+    state = gameReducer(state, { type: 'beginEnemyTurn' });
+    expect(state.hand.find(({ uid }) => uid === 'wisdom')).toEqual({ ...card('C_008', 'wisdom'), temporaryCost: 0 });
   });
 
   it('使用者提供空牌組或不存在的卡牌時會明確報錯', () => {
@@ -750,6 +913,23 @@ describe('gameReducer', () => {
     });
 
     expect(next.enemies[0].hp).toBe(76);
+  });
+
+  it.each([
+    { marks: [] as const, baseDamage: 8 },
+    { marks: ['fire', 'frost'] as const, baseDamage: 24 },
+  ])('三相坍縮將印記傷害合為一擊，魔力引導只加兩點（基礎 $baseDamage）', ({ marks, baseDamage }) => {
+    const initial = playingState({
+      hand: [card('C_006', 'channel'), card('C_018', 'collapse')],
+      enemies: [enemy({ hp: 100, maxHp: 100 })],
+    });
+    const state = {
+      ...initial,
+      player: { ...initial.player, mana: 4, elementMarks: [...marks] },
+    };
+    const powered = gameReducer(state, { type: 'playCard', cardUid: 'channel' });
+    const next = gameReducer(powered, { type: 'playCardOnEnemy', cardUid: 'collapse', enemyUid: 'enemy-1' });
+    expect(next.enemies[0].hp).toBe(100 - baseDamage - 2);
   });
 
   it('三相坍縮在三相齊全時返還 1 點法力', () => {
@@ -1072,6 +1252,9 @@ describe('gameReducer', () => {
 
     next = gameReducer(next, { type: 'confirmSkeletonReplacement', skeletonUid: 'skeleton-2' });
     expect(next.pendingSummonReplacementCardUid).toBeNull();
+    expect(next.player.mana).toBe(3);
+    expect(next.hand).toHaveLength(0);
+    expect(next.discard).toEqual([card('C_020', 'raise-skeleton')]);
     expect(next.skeletons).toHaveLength(4);
     expect(next.skeletons.map((unit) => unit.slot).sort()).toEqual([...skeletonSlots].sort());
     expect(next.skeletons.find((unit) => unit.slot === 1)?.uid).not.toBe('skeleton-2');

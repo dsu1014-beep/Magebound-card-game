@@ -260,7 +260,7 @@ export const GENERATED_CARDS = {
     "target": "self",
     "element": "arcane",
     "soundSlot": null,
-    "text": "本場戰鬥首次點亮不同元素時獲得 2 護盾；集齊三相時抽 1 張牌。",
+    "text": "點亮尚未亮起的元素印記時獲得 2 護盾。每次集齊三相時抽 1 張牌。",
     "effects": [
       {
         "type": "prismaticEcho",
@@ -294,11 +294,11 @@ export const GENERATED_CARDS = {
     "target": "self",
     "element": "arcane",
     "soundSlot": null,
-    "text": "封存另一張手牌；下回合返回手牌，效果提升 50%（一次）。",
+    "text": "封存另一張手牌。下回合回手，費用 −2（最低 0），直接傷害與固定護盾 +50%，限用一次。手牌滿時繼續封存。",
     "effects": [
       {
         "type": "delay",
-        "amount": 1
+        "amount": 2
       }
     ],
     "image": "/card-art/C_016-delayed-casting-v1.webp"
@@ -332,14 +332,10 @@ export const GENERATED_CARDS = {
     "target": "enemy",
     "element": "arcane",
     "soundSlot": null,
-    "text": "造成 8 點傷害；本場戰鬥每點亮一種元素，再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。",
+    "text": "造成 8 點傷害，每個已點亮的元素印記使這一擊再增加 8 點。集齊三相時返還 1 法力。施放後清空元素印記。",
     "effects": [
       {
-        "type": "damage",
-        "amount": 8
-      },
-      {
-        "type": "damagePerElement",
+        "type": "damageWithElementMarks",
         "amount": 8
       },
       {
@@ -724,7 +720,7 @@ export const GENERATED_CARDS = {
     "target": "enemy",
     "element": "arcane",
     "soundSlot": "shadowArise",
-    "text": "所有尚未攻擊的骷髏依序攻擊同一名敵人，每隻傷害 +4，並用掉各自的攻擊次數。",
+    "text": "至少需要 1 隻尚未攻擊的骷髏。所有尚未攻擊的骷髏依序攻擊同一名敵人，每隻傷害 +4，並用掉各自的攻擊次數。",
     "effects": [
       {
         "type": "skeletonMarch",

@@ -251,6 +251,13 @@ test('一至四隻骷髏在桌面與手機畫面的站位都不與主角重疊',
       }
     }
   }
+
+  await page.setViewportSize(desktop);
+  await page.getByRole('button', { name: '結束回合' }).click();
+  await expect(page.locator('.battle-screen')).toHaveAttribute('data-interaction-locked', 'false');
+  await playNecromancerCard(page, /^喚起骸骨，/);
+  const replacement = page.getByRole('dialog', { name: '選擇要替換的骷髏' });
+  await expect(replacement).toContainText('替換時對全體敵人造成 3 點傷害');
 });
 
 test('骷髏受擊會震動，致命一擊震動結束後才顯示戰敗圖並淡出', async ({ page }) => {
