@@ -5,11 +5,12 @@ export default defineConfig({
   testMatch: '**/*.e2e.ts',
   fullyParallel: false,
   retries: process.env.CI ? 1 : 0,
-  reporter: 'list',
+  reporter: [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: 'http://127.0.0.1:4173',
     ...(process.env.CI ? {} : { channel: 'chrome' }),
     headless: true,
+    screenshot: 'only-on-failure',
     viewport: { width: 1440, height: 900 },
   },
   webServer: {

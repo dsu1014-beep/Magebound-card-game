@@ -28,7 +28,9 @@ export const validateGameContent = async ({
   cards,
   monsters,
   starterDeck,
+  necromancerStarterDeck,
   rewardPool,
+  necromancerRewardPool,
   encounters,
   projectRoot,
 }) => {
@@ -73,16 +75,21 @@ export const validateGameContent = async ({
     }
   }
 
-  if (starterDeck.length === 0) errors.push('初始牌組不能是空的。');
-  starterDeck.forEach((cardId, index) => {
-    if (!cardIds.has(cardId)) errors.push(`初始牌組第 ${index + 1} 張引用不存在或未啟用的卡牌：${cardId}`);
-  });
+  for (const [name, deck, rewards] of [
+    ['秘法使', starterDeck, rewardPool],
+    ['死靈法師', necromancerStarterDeck, necromancerRewardPool],
+  ]) {
+    if (deck.length === 0) errors.push(`${name}的初始牌組不能是空的。`);
+    deck.forEach((cardId, index) => {
+      if (!cardIds.has(cardId)) errors.push(`${name}的初始牌組第 ${index + 1} 張引用不存在或未啟用的卡牌：${cardId}`);
+    });
 
-  if (rewardPool.length === 0) errors.push('選卡獎勵池不能是空的。');
-  rewardPool.forEach(({ cardId, weight }) => {
-    if (!cardIds.has(cardId)) errors.push(`選卡獎勵池引用不存在或未啟用的卡牌：${cardId}`);
-    if (!isPositiveInteger(weight)) errors.push(`卡牌 ${cardId} 的獎勵權重必須是正整數。`);
-  });
+    if (rewards.length < 3) errors.push(`${name}的選卡獎勵池至少需要三張牌。`);
+    rewards.forEach(({ cardId, weight }) => {
+      if (!cardIds.has(cardId)) errors.push(`${name}的選卡獎勵池引用不存在或未啟用的卡牌：${cardId}`);
+      if (!isPositiveInteger(weight)) errors.push(`卡牌 ${cardId} 的獎勵權重必須是正整數。`);
+    });
+  }
 
   encounters.forEach((encounter) => {
     if (encounter.enemyIds.length === 0) errors.push(`關卡 ${encounter.id} 沒有敵人。`);

@@ -55,9 +55,19 @@ const starterDeckRows = database.prepare(`
   FROM starter_deck
   ORDER BY position
 `).all();
+const necromancerStarterDeckRows = database.prepare(`
+  SELECT position, card_id
+  FROM necromancer_starter_deck
+  ORDER BY position
+`).all();
 const rewardPoolRows = database.prepare(`
   SELECT card_id, weight
   FROM reward_pool
+  ORDER BY card_id
+`).all();
+const necromancerRewardPoolRows = database.prepare(`
+  SELECT card_id, weight
+  FROM necromancer_reward_pool
   ORDER BY card_id
 `).all();
 const encounterRows = database.prepare(`
@@ -120,10 +130,13 @@ const monsters = Object.fromEntries(
 );
 
 const starterDeck = starterDeckRows.map((row) => row.card_id);
-const rewardPool = rewardPoolRows.map((row) => ({
+const necromancerStarterDeck = necromancerStarterDeckRows.map((row) => row.card_id);
+const toReward = (row) => ({
   cardId: row.card_id,
   weight: row.weight,
-}));
+});
+const rewardPool = rewardPoolRows.map(toReward);
+const necromancerRewardPool = necromancerRewardPoolRows.map(toReward);
 const encounters = encounterRows.map((row) => ({
   id: row.id,
   name: row.name,
@@ -135,7 +148,9 @@ await validateGameContent({
   cards,
   monsters,
   starterDeck,
+  necromancerStarterDeck,
   rewardPool,
+  necromancerRewardPool,
   encounters,
   projectRoot,
 });
@@ -148,7 +163,11 @@ export const GENERATED_CARDS = ${JSON.stringify(cards, null, 2)} as const satisf
 
 export const GENERATED_STARTER_DECK = ${JSON.stringify(starterDeck, null, 2)} as const satisfies readonly string[];
 
+export const GENERATED_NECROMANCER_STARTER_DECK = ${JSON.stringify(necromancerStarterDeck, null, 2)} as const satisfies readonly string[];
+
 export const GENERATED_REWARD_POOL = ${JSON.stringify(rewardPool, null, 2)} as const satisfies readonly RewardPoolEntry[];
+
+export const GENERATED_NECROMANCER_REWARD_POOL = ${JSON.stringify(necromancerRewardPool, null, 2)} as const satisfies readonly RewardPoolEntry[];
 
 export const GENERATED_ENEMIES = ${JSON.stringify(monsters, null, 2)} as const satisfies Readonly<Record<string, EnemyDef>>;
 

@@ -1,0 +1,75 @@
+.necromancer-effect-layer {
+  position: absolute;
+  z-index: 92;
+  inset: 0;
+  pointer-events: none;
+}
+
+.necromancer-effect {
+  --ash-shadow: #4f3b2d;
+  --ash-mark: #b18b60;
+  position: absolute;
+  width: clamp(100px, 15vw, 184px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) scale(1.3);
+  animation: necromancer-visibility 970ms linear both;
+}
+
+.necromancer-effect:has(.necromancer-effect-gif) {
+  width: clamp(116px, 17vw, 220px);
+}
+
+.necromancer-effect.is-loading {
+  animation: none;
+}
+
+.necromancer-effect-gif {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.necromancer-effect-core {
+  position: absolute;
+  inset: 33% 22% 26%;
+  background:
+    radial-gradient(ellipse at 48% 64%, var(--ash-mark) 0 14%, transparent 58%),
+    linear-gradient(20deg, transparent 5%, var(--ash-shadow) 42%, transparent 82%);
+  clip-path: polygon(0 81%, 14% 69%, 24% 34%, 36% 49%, 54% 18%, 65% 37%, 80% 33%, 100% 70%, 84% 78%, 74% 90%, 45% 84%, 33% 97%, 15% 89%);
+  opacity: 0.82;
+}
+
+.necromancer-effect:is(
+  [data-necromancer-effect='bone-mending'],
+  [data-necromancer-effect='withering-touch'],
+  [data-necromancer-effect='soul-harvest']
+) {
+  --ash-shadow: #414538;
+  --ash-mark: #a4a17c;
+}
+
+.necromancer-effect:is(
+  [data-necromancer-effect='raise-skeleton'],
+  [data-necromancer-effect='bone-cohort'],
+  [data-necromancer-effect='grave-call']
+) .necromancer-effect-core {
+  inset: 32% 22% 25%;
+  background: linear-gradient(#408a62 0 62%, #91dd94 62%);
+  clip-path: polygon(11% 75%, 16% 37%, 31% 58%, 43% 31%, 48% 4%, 62% 31%, 68% 50%, 83% 35%, 91% 74%, 77% 94%, 24% 94%);
+}
+
+.necromancer-effect:is([data-necromancer-effect='crypt-seal'], [data-necromancer-effect='soul-trade']) {
+  --ash-shadow: #56322e;
+  --ash-mark: #ad6c51;
+}
+
+@keyframes necromancer-visibility {
+  0%, 91% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .necromancer-effect-gif {
+    display: none;
+  }
+}
